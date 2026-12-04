@@ -10,7 +10,7 @@
   <link rel="preload" href="/static/fonts/golos-text-variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/static/fonts/manrope-variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preconnect" href="https://unpkg.com" />
-  <link rel="stylesheet" href="/static/css/app.css?v=20261204-landing" />
+  <link rel="stylesheet" href="/static/css/app.css?v=20261204-model" />
 </head>
 <body>
 
@@ -28,6 +28,7 @@
         <a href="#solution" data-i18n="nav.solution">Решение</a>
         <a href="#how" data-i18n="nav.how">Как работает</a>
         <a href="#pricing" data-i18n="nav.pricing">Пилот</a>
+        <a href="#model" data-i18n="nav.model">Модель</a>
       </nav>
       <div class="header-right">
         <div class="lang-switch" id="langSwitch">
@@ -45,10 +46,36 @@
     <section class="product-hero" id="top">
       <div class="product-intro"><p class="product-eyebrow product-badge" data-i18n="public.eyebrow">MVP · Атырау</p><h1 data-i18n="public.title">Вторсырьё рядом.
 Вывоз — без лишних звонков.</h1><p class="product-sub" data-i18n="public.sub">Копится картон, пластик или стекло в магазине или кафе? Отметь точку на карте Атырау и укажи объём — переработчик увидит заявку и договорится с тобой о вывозе прямо в чате.</p>
-        <button class="btn btn-wine" data-action="prototype" data-i18n="public.cta">Открыть QOSYU</button><p class="product-caption" data-i18n="public.demo">Рабочий прототип · готовимся к первым проверкам с бизнесом</p>
+        <div class="hero-actions"><button class="btn btn-wine" data-action="prototype" data-i18n="public.cta">Открыть QOSYU</button><button class="btn btn-outline" data-action="model-demo" type="button" data-i18n="modelDemo.cta">Посмотреть модель в работе</button></div><p class="product-caption" data-i18n="public.demo">Рабочий прототип · готовимся к первым проверкам с бизнесом</p>
       </div>
       <div class="product-scheme" data-nosnippet><h2 data-i18n="public.mapTitle">От заявки до сбора</h2>
         <div class="scheme-track"><div class="scheme-place"><span>01</span><p data-i18n="public.map1">Магазин · заявка</p></div><div class="scheme-place"><span>02</span><p data-i18n="public.map2">Кафе · заявка</p></div><div class="scheme-place scheme-finish"><img class="scheme-symbol" src="/static/brand/qosyu-symbol.png" alt="" width="36" height="36" /><p data-i18n="public.map3">Переработчик · маршрут</p></div></div><p class="product-caption" data-i18n="public.mapNote">Схема работы сервиса</p>
+      </div>
+    </section>
+    <section class="section model-demo" id="model">
+      <p class="product-eyebrow model-demo-eyebrow" data-i18n="modelDemo.eyebrow">Научная модель маршрутов</p>
+      <h2 class="section-title" data-i18n="modelDemo.title">Как модель собирает заявки в рейсы</h2>
+      <p class="section-sub" data-i18n="modelDemo.sub">Модель P учитывает вес заявок, грузоподъёмность машины (400 кг) и окна приёма. Сравните её с двумя простыми способами на условных заявках в Атырау — без регистрации.</p>
+      <div class="model-demo-open"><button class="btn btn-wine" id="modelDemoBtn" type="button" aria-expanded="false" aria-controls="modelDemoBody" data-i18n="modelDemo.cta">Посмотреть модель в работе</button></div>
+      <div class="model-demo-body hidden" id="modelDemoBody" data-nosnippet>
+        <div class="model-demo-controls">
+          <div class="model-demo-control"><span data-i18n="modelDemo.scenario">Сценарий</span>
+            <div class="segmented" role="group" id="modelDemoScenarios">
+              <button type="button" data-scenario="atyrau-12" aria-pressed="true" data-i18n="modelDemo.scenario12">12 заявок</button>
+              <button type="button" data-scenario="atyrau-25" aria-pressed="false" data-i18n="modelDemo.scenario25">25 заявок</button>
+            </div></div>
+          <div class="model-demo-control"><span data-i18n="modelDemo.method">Способ на карте</span>
+            <div class="segmented" role="group" id="modelDemoMethods">
+              <button type="button" data-method="P" aria-pressed="true" data-i18n="modelDemo.methodP">Модель P</button>
+              <button type="button" data-method="B1" aria-pressed="false" data-i18n="modelDemo.methodB1">Ближайшая точка</button>
+              <button type="button" data-method="B0" aria-pressed="false" data-i18n="modelDemo.methodB0">Каждая отдельно</button>
+            </div></div>
+        </div>
+        <div class="model-demo-map" id="modelDemoMap"><p class="model-demo-status" id="modelDemoStatus" aria-live="polite"></p></div>
+        <div class="model-demo-legend" id="modelDemoLegend"></div>
+        <div class="model-demo-cards" id="modelDemoCards" aria-live="polite"></div>
+        <p class="product-caption" data-i18n="modelDemo.schematic">Линии схематичные: прямые отрезки между точками, не дороги. Точки и заявки условные.</p>
+        <details class="model-demo-method"><summary data-i18n="modelDemo.about">О методике</summary><div id="modelDemoMethod"></div></details>
       </div>
     </section>
     <section class="section" id="problem"><h2 class="section-title" data-i18n="public.problemTitle">Небольшие партии проще увидеть вместе</h2><p class="section-sub" data-i18n="public.problemSub">Пара коробок картона — не повод вызывать машину. А десяток соседних магазинов — уже маршрут. QOSYU собирает такие заявки на одной карте, а первые выезды в Атырау покажут, как это работает в жизни.</p>
@@ -143,6 +170,7 @@
           <div class="admin-chart-card"><h3 data-i18n="admin.wasteDist">Распределение по типам</h3><div id="adminChartWaste"></div></div>
         </div>
         <div class="admin-chart-card"><h3 data-i18n="admin.aiRecs">AI-рекомендации</h3><ul id="adminInsights" class="check-list"></ul></div>
+        <div class="admin-chart-card"><div class="pane-head-row"><h3 data-i18n="admin.routingRuns">Модель маршрутов: прогоны</h3><button class="btn btn-outline btn-sm" id="routingCsvBtn" type="button" data-i18n="admin.routingCsv">Скачать CSV</button></div><div id="adminRoutingRuns" class="meta"></div></div>
         <div class="pane-head-row" style="margin-top:1.5rem">
           <h3 class="pane-title" data-i18n="admin.userList">Пользователи</h3>
           <input type="text" id="adminUserSearch" class="field" style="max-width:280px" data-i18n-ph="admin.search" />
@@ -186,9 +214,10 @@
 
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
 
-  <script src="/static/js/i18n.js?v=20261204-landing"></script>
-  <script src="/static/js/public.js?v=20261204-landing"></script>
-  <script src="/static/js/demo.js?v=20261204-landing"></script>
-  <script src="/static/js/app.js?v=20261204-landing"></script>
+  <script src="/static/js/i18n.js?v=20261204-model"></script>
+  <script src="/static/js/public.js?v=20261204-model"></script>
+  <script src="/static/js/demo.js?v=20261204-model"></script>
+  <script src="/static/js/app.js?v=20261204-model"></script>
+  <script src="/static/js/routing-demo.js?v=20261204-model"></script>
 </body>
 </html>

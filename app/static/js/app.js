@@ -1600,7 +1600,39 @@ async function loadAdmin() {
   loadAdminUsers();
   loadAdminPilots();
   loadAdminRequests();
+  loadAdminRoutingRuns();
 }
+
+async function loadAdminRoutingRuns() {
+  const box = document.getElementById("adminRoutingRuns");
+  try {
+    const s = await api("/admin/routing-stats?limit=1");
+    if (!s.runs) { box.textContent = t("admin.routingEmpty"); return; }
+    const pct = name => s.savings_vs[name]?.distance_m?.saved_pct ?? "—";
+    box.textContent = t("admin.routingSummary").replace(/\{(\w+)\}/g, (_, key) => ({
+      runs: s.runs, model: s.model_runs, fallback: s.fallback_runs, b1: pct("B1"), b0: pct("B0"),
+      median: s.runtime_ms?.median ?? "—",
+    })[key]);
+  } catch (err) { box.textContent = err.message; }
+}
+
+// The export needs the bearer token, so it is fetched and saved as a blob.
+document.getElementById("routingCsvBtn")?.addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetch(`${API_BASE}/admin/routing-stats?format=csv`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!response.ok) throw new Error(`Error ${response.status}`);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = "routing_runs.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch (err) { toast(err.message, "error"); }
+  finally { button.disabled = false; }
+});
 
 function lineChartSVG(series) {
   const w = 560, h = 160, pad = 24;

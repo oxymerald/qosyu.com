@@ -1,7 +1,7 @@
-"""Public pilot intake. No registration and no external message forwarding."""
+"""Public endpoints: pilot intake and the routing-model demo. No registration."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,3 +38,24 @@ async def submit_pilot(data: PilotIn, db: AsyncSession = Depends(get_db)):
     await db.commit()
     # Acknowledge only after the database has accepted the application.
     return {"accepted": True}
+
+
+class RoutingDemoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scenario: Literal["atyrau-12", "atyrau-25"] = "atyrau-12"
+
+
+@router.post(
+    "/routing-demo",
+    dependencies=[Depends(rate_limit("routing-demo", limit=30, window_seconds=600))],
+)
+async def routing_demo(data: RoutingDemoIn | None = None):
+    """Model P vs B1 and B0 on a fixed fictional Atyrau scenario; cached in memory."""
+    from services import routing_demo as demo
+    from services.routing_model import ModelUnavailable
+
+    try:
+        return await demo.demo_result((data or RoutingDemoIn()).scenario)
+    except ModelUnavailable:
+        raise HTTPException(status_code=503, detail="Модель занята, попробуйте через минуту",
+                            headers={"Retry-After": "60"}) from None
