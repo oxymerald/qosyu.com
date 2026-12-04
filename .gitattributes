@@ -1,0 +1,4 @@
+# Vendored research code and its fixtures are hash-checked byte for byte:
+# never let git rewrite their line endings.
+app/vendor/** -text
+tests/fixtures/** -text

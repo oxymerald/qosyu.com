@@ -1,0 +1,213 @@
+{
+  "depot": {
+    "depot_id": "DEPOT",
+    "latitude": null,
+    "longitude": null,
+    "x_m": 5000,
+    "y_m": 5000
+  },
+  "matrices": {
+    "distance": {
+      "file": "distance_matrix.csv",
+      "sha256": "72b4be02191e70e473bb36c5e459419492fb1589ef0cb06a05bee0bcca7370e1",
+      "units": "m"
+    },
+    "row_order": [
+      "DEPOT",
+      "R0001",
+      "R0002",
+      "R0003",
+      "R0004",
+      "R0005",
+      "R0006"
+    ],
+    "time": {
+      "file": "time_matrix.csv",
+      "sha256": "2832412edd27963e73e6ae44703e30374ecf46e6043642573b74631515a40925",
+      "units": "s"
+    }
+  },
+  "metadata": {
+    "H_s": 28800,
+    "L_s": 21600,
+    "N": 6,
+    "attempt": 0,
+    "base_family_id": "exact-small__N6__MULTI_CLUSTER__rep0",
+    "capacity_g": 44445,
+    "capacity_kg": 44.445,
+    "capacity_stress_level": "HIGH",
+    "config_hash": "0028f925418eeec9a73f9b0787eeabe7b1ef6a7b3fc3d903f1e21f7e4b3ceb61",
+    "coord_mode": "PLANAR",
+    "distance_model": "CEIL_EUCLIDEAN_M",
+    "generator_version": "planar-v1",
+    "m": 2,
+    "matrix_hashes": {
+      "distance": "72b4be02191e70e473bb36c5e459419492fb1589ef0cb06a05bee0bcca7370e1",
+      "time": "2832412edd27963e73e6ae44703e30374ecf46e6043642573b74631515a40925"
+    },
+    "methodology_version": "1.1",
+    "numpy_version": "2.3.5",
+    "profile_id": "CAPACITY_STRESS_HIGH__WINDOWS_WIDE",
+    "replicate": 0,
+    "rho_actual": 0.8999887501406233,
+    "rho_target": 0.9,
+    "rng": "PCG64",
+    "scenario_id": "exact-small__N6__MULTI_CLUSTER__rep0__CAPACITY_STRESS_HIGH__WINDOWS_WIDE",
+    "seed": 265016244929495942376968468012442661896,
+    "seed_derivation": {
+      "cluster_assignment": {
+        "derivation": "QOSYU_FREEZE_v1|exact-small|6|MULTI_CLUSTER|0|0|cluster_assignment",
+        "seed": 252811236230468981909752341873957360042
+      },
+      "created": {
+        "derivation": "QOSYU_FREEZE_v1|exact-small|6|MULTI_CLUSTER|0|0|created",
+        "seed": 320725930033200795347514686195780623505
+      },
+      "demand": {
+        "derivation": "QOSYU_FREEZE_v1|exact-small|6|MULTI_CLUSTER|0|0|demand",
+        "seed": 157114806968616956910675502227748417479
+      },
+      "geometry": {
+        "derivation": "QOSYU_FREEZE_v1|exact-small|6|MULTI_CLUSTER|0|0|geometry",
+        "seed": 265016244929495942376968468012442661896
+      },
+      "witness_order": {
+        "derivation": "QOSYU_FREEZE_v1|exact-small|6|MULTI_CLUSTER|0|0|witness_order",
+        "seed": 177540835029040410169354821608668052057
+      }
+    },
+    "source": "SYNTHETIC",
+    "spatial_pattern": "MULTI_CLUSTER",
+    "speed_model": "SYNTHETIC_30_KMH_CEIL_SECONDS",
+    "split": "exact-small",
+    "time_origin": "simulation_t0",
+    "time_window_pattern": "WIDE",
+    "units": {
+      "coordinates": "m",
+      "distance": "m",
+      "time": "s",
+      "weight": "g"
+    },
+    "unload_s": 600
+  },
+  "requests": [
+    {
+      "created_at": -4051,
+      "deadline": 28800,
+      "latitude": null,
+      "longitude": null,
+      "material_type": "CARDBOARD",
+      "ready_time": 0,
+      "request_id": "R0001",
+      "service_time_min": 3.3,
+      "service_time_s": 198,
+      "volume_m3": null,
+      "weight_g": 13000,
+      "weight_kg": 13.0,
+      "x_m": 7188,
+      "y_m": 6819
+    },
+    {
+      "created_at": -39437,
+      "deadline": 28800,
+      "latitude": null,
+      "longitude": null,
+      "material_type": "CARDBOARD",
+      "ready_time": 0,
+      "request_id": "R0002",
+      "service_time_min": 2.6,
+      "service_time_s": 156,
+      "volume_m3": null,
+      "weight_g": 6000,
+      "weight_kg": 6.0,
+      "x_m": 7903,
+      "y_m": 2747
+    },
+    {
+      "created_at": -46073,
+      "deadline": 28800,
+      "latitude": null,
+      "longitude": null,
+      "material_type": "CARDBOARD",
+      "ready_time": 0,
+      "request_id": "R0003",
+      "service_time_min": 3.3,
+      "service_time_s": 198,
+      "volume_m3": null,
+      "weight_g": 13000,
+      "weight_kg": 13.0,
+      "x_m": 7234,
+      "y_m": 2211
+    },
+    {
+      "created_at": -66750,
+      "deadline": 28800,
+      "latitude": null,
+      "longitude": null,
+      "material_type": "CARDBOARD",
+      "ready_time": 0,
+      "request_id": "R0004",
+      "service_time_min": 4.4,
+      "service_time_s": 264,
+      "volume_m3": null,
+      "weight_g": 24000,
+      "weight_kg": 24.0,
+      "x_m": 2223,
+      "y_m": 3380
+    },
+    {
+      "created_at": -676,
+      "deadline": 28800,
+      "latitude": null,
+      "longitude": null,
+      "material_type": "CARDBOARD",
+      "ready_time": 0,
+      "request_id": "R0005",
+      "service_time_min": 3.1,
+      "service_time_s": 186,
+      "volume_m3": null,
+      "weight_g": 11000,
+      "weight_kg": 11.0,
+      "x_m": 2005,
+      "y_m": 8046
+    },
+    {
+      "created_at": -19196,
+      "deadline": 28800,
+      "latitude": null,
+      "longitude": null,
+      "material_type": "CARDBOARD",
+      "ready_time": 0,
+      "request_id": "R0006",
+      "service_time_min": 3.3,
+      "service_time_s": 198,
+      "volume_m3": null,
+      "weight_g": 13000,
+      "weight_kg": 13.0,
+      "x_m": 2387,
+      "y_m": 3552
+    }
+  ],
+  "vehicles": [
+    {
+      "H_s": 28800,
+      "L_s": 21600,
+      "capacity_g": 44445,
+      "capacity_kg": 44.445,
+      "supported_materials": [
+        "CARDBOARD"
+      ],
+      "vehicle_id": "V001"
+    },
+    {
+      "H_s": 28800,
+      "L_s": 21600,
+      "capacity_g": 44445,
+      "capacity_kg": 44.445,
+      "supported_materials": [
+        "CARDBOARD"
+      ],
+      "vehicle_id": "V002"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "routes": [
+    {
+      "end_depot_id": "DEPOT",
+      "request_ids": [
+        "R0006",
+        "R0004"
+      ],
+      "start_depot_id": "DEPOT",
+      "vehicle_id": "V001"
+    },
+    {
+      "end_depot_id": "DEPOT",
+      "request_ids": [
+        "R0003",
+        "R0002",
+        "R0001",
+        "R0005"
+      ],
+      "start_depot_id": "DEPOT",
+      "vehicle_id": "V002"
+    }
+  ],
+  "schedules": [
+    {
+      "departure_s": 0,
+      "distance_m": 6441,
+      "finish_s": 1836,
+      "load_g": 37000,
+      "service_starts_s": [
+        359,
+        586
+      ],
+      "vehicle_id": "V001"
+    },
+    {
+      "departure_s": 0,
+      "distance_m": 18166,
+      "finish_s": 3520,
+      "load_g": 43000,
+      "service_starts_s": [
+        429,
+        730,
+        1383,
+        2221
+      ],
+      "vehicle_id": "V002"
+    }
+  ],
+  "total_distance_m": 24607,
+  "total_load_g": 80000
+}
