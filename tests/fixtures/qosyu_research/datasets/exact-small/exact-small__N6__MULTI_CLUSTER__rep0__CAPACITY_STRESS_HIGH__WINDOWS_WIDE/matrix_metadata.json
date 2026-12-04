@@ -1,0 +1,21 @@
+{
+  "distance": {
+    "file": "distance_matrix.csv",
+    "sha256": "72b4be02191e70e473bb36c5e459419492fb1589ef0cb06a05bee0bcca7370e1",
+    "units": "m"
+  },
+  "row_order": [
+    "DEPOT",
+    "R0001",
+    "R0002",
+    "R0003",
+    "R0004",
+    "R0005",
+    "R0006"
+  ],
+  "time": {
+    "file": "time_matrix.csv",
+    "sha256": "2832412edd27963e73e6ae44703e30374ecf46e6043642573b74631515a40925",
+    "units": "s"
+  }
+}
