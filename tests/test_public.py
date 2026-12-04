@@ -121,8 +121,20 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('href="tel:+77015550100">+7 701 555 0100</a>', section)
                     self.assertIn('href="https://www.instagram.com/test.qosyu/"', section)
                     self.assertIn('href="https://www.tiktok.com/@test.qosyu"', section)
+                    # Unset services must not leak into the settings-driven block; the footer's
+                    # fixed community links (Telegram etc.) are outside it and checked separately.
+                    contacts = section.split('class="public-contacts"', 1)[1].split("</div></div>", 1)[0]
                     for missing in ("Telegram", "WhatsApp", "заглуш", "Placeholder", "TODO"):
-                        self.assertNotIn(missing, section)
+                        self.assertNotIn(missing, contacts)
+
+    async def test_footer_community_links_open_in_new_tab(self):
+        for lang in COPY:
+            response = await self.client.get(f"/?lang={lang}")
+            footer = response.text.split('id="mainFooter"', 1)[1].split("</footer>", 1)[0]
+            self.assertIn('data-i18n="footer.note"', footer)
+            for url in ("https://instagram.com/akhmtzhnov", "https://t.me/atyrauerudites", "https://github.com/oxymerald"):
+                self.assertIn(f'<a href="{url}" target="_blank" rel="noopener noreferrer">', footer)
+            self.assertIn(f'<meta property="og:title" content="{COPY[lang]["title"]}" />', response.text)
 
     async def test_unset_contacts_omit_the_entire_empty_block(self):
         fields = {name: "" for name in type(settings).model_fields if name.startswith("CONTACT_")}
