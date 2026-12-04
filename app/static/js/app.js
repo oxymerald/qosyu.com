@@ -1085,7 +1085,7 @@ async function showZoneRoute(zoneId, startOverride) {
       ${route.order_source === "qosyu_p" ? `<p class="route-note">${esc(t("route.orderModel"))}</p>` : route.order_source === "2gis_matrix" ? `<p class="route-note">${esc(t("public.orderRoad"))}</p>` : route.source === "2gis" && route.order_source === "geographic" ? `<p class="route-warning">${esc(t("public.orderGeo"))}</p>` : ""}
       <p class="route-note">${esc(t(route.order_source === "qosyu_p" ? "route.limitsModel" : "route.limits"))}</p>
       <ol class="route-list">
-        ${route.stops.map((s, i) => `<li><button class="route-stop-button" data-stop="${i}"><span class="route-num">${s.order}</span><span><strong>${esc(s.company || "—")}</strong><br>${esc(wasteLabel(s.waste_type))} · ${esc(s.weight_kg)} ${kg}${s.planned_at ? ` · ${esc(t("route.plannedAt"))} ${esc(s.planned_at)}` : ""}${pickupDetails(s)}</span></button></li>`).join("")}
+        ${route.stops.map((s, i) => `<li class="route-item"><button class="route-stop-button" data-stop="${i}"><span class="route-num">${s.order}</span><span><strong>${esc(s.company || "—")}</strong><br>${esc(wasteLabel(s.waste_type))} · ${esc(s.weight_kg)} ${kg}${s.planned_at ? ` · ${esc(t("route.plannedAt"))} ${esc(s.planned_at)}` : ""}${pickupDetails(s)}</span></button>${dgisLink(s)}</li>`).join("")}
       </ol>
       <p class="meta route-src">${esc(srcLabel)}. ${esc(t(route.source === "2gis" ? "route.timeHint2gis" : "route.timeHint"))}</p>`;
     panel.classList.remove("hidden");
@@ -1742,6 +1742,22 @@ async function loadAdminRequests() {
     }
   }
 })();
+
+// 2GIS route to a stop by car. 2GIS expects LONGITUDE first: /to/<lon>,<lat>.
+function dgisRouteUrl(lat, lon) {
+  const coordinate = v => (typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN);
+  lat = coordinate(lat);
+  lon = coordinate(lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return `https://2gis.kz/routeSearch/rsType/car/to/${lon},${lat}`;
+}
+
+function dgisLink(stop) {
+  const url = dgisRouteUrl(stop.lat, stop.lon);
+  if (!url) return "";
+  const label = t("route.open2gis");
+  return `<a class="route-2gis" href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`${label} — ${t("route.stop")} ${stop.order}`)}">${esc(label)}<span aria-hidden="true">↗</span></a>`;
+}
 
 function pickupDetails(item) {
   const slot = item.pickup_from && item.pickup_to ? `<br><span class="meta">${esc(t("cab.pickupWindow"))}: ${esc(item.pickup_from)}–${esc(item.pickup_to)}</span>` : "";

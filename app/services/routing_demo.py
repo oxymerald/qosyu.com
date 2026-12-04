@@ -2,23 +2,35 @@
 
 The scenarios are fixed literals (generated once from seeds 12 and 25, fixed
 before any method was run). The same production mapping as zone generation is
-used (straight line x 1.35, metric closure, 30 km/h, pickup windows). Lines on
-the map are schematic straight segments: no 2GIS quota is spent.
+used (straight line x 1.35, metric closure, 30 km/h, pickup windows). No 2GIS
+quota is spent.
 
 Shown side by side: P (the model), B1 (greedy nearest-point trips) and B0
 (every request its own trip, a counterfactual). Control C and the methodology
 notes are returned in ``methodology`` for the collapsible "About the method" panel.
-Results are computed once per process and kept in memory.
+
+Production serves ``static/data/routing_demo_cache.json``, written once by
+``scripts/precompute_demo.py``: the same ``compute()`` output plus road geometry
+for drawing (OSRM, OpenStreetMap data). It is used only while it was made with
+the vendored model this process runs (manifest digest) and the same scenario
+points; otherwise the demo is computed live, with schematic straight lines, once
+per process and kept in memory. The model module is imported only for that
+live path, so a cold start answers from the file without loading it.
 """
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
+import vendor
 from config import settings
 from schemas import minutes_to_clock
-from services import routing_model as rm
+
+logger = logging.getLogger("qosyu.routing_demo")
 
 DEMO_BUDGET_S = 10.0  # frozen research budget for N <= 100 (frozen_budget_s)
 DEMO_LOCK_WAIT_S = 30.0
@@ -63,6 +75,16 @@ NOTES_RU = {
                  "и разгрузка. Линии на карте схематичны: прямые отрезки между точками, не дороги.",
     "scenario": "Точки и заявки условные: вымышленные адреса в Атырау, без реальных компаний.",
 }
+# Replaces "distances" in the precomputed file, whose lines follow the streets.
+NOTE_DISTANCES_ROADS_RU = (
+    "Оптимизация выполнена на матрице модели: расстояния — по прямой × 1,35 как оценка дорожных, время — "
+    "при 30 км/ч, плюс погрузка и разгрузка. Линии на карте — дорожная геометрия улиц Атырау (OSRM, данные "
+    "OpenStreetMap), предрасчитанная заранее только для отрисовки: на состав и порядок рейсов она не влияет. "
+    "Отрезки, для которых OSRM не ответил, показаны прямыми."
+)
+
+CACHE_PATH = Path(__file__).resolve().parents[1] / "static" / "data" / "routing_demo_cache.json"
+CACHE_FORMAT = 1
 
 _cache: dict[str, dict] = {}
 _locks: dict[str, asyncio.Lock] = {}
@@ -72,6 +94,43 @@ def scenario_requests(scenario_id: str) -> list:
     return [SimpleNamespace(id=i, latitude=lat, longitude=lon, weight_kg=float(kg),
                             pickup_from_min=start, pickup_to_min=end)
             for i, lat, lon, kg, start, end in SCENARIOS[scenario_id]]
+
+
+def public_requests(scenario_id: str) -> list[dict]:
+    return [{"id": r.id, "lat": r.latitude, "lon": r.longitude, "weight_kg": r.weight_kg,
+             "pickup_from": minutes_to_clock(r.pickup_from_min), "pickup_to": minutes_to_clock(r.pickup_to_min)}
+            for r in scenario_requests(scenario_id)]
+
+
+def load_precomputed(path: Path = CACHE_PATH) -> dict[str, dict]:
+    """Scenarios from the precomputed file that match this model version and these points."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        logger.warning("Routing demo: no readable precomputed file at %s, computing live", path)
+        return {}
+    if (not isinstance(payload, dict) or payload.get("format") != CACHE_FORMAT
+            or payload.get("vendor_manifest_sha256") != vendor.manifest_digest()
+            or payload.get("detour_factor") != settings.ROUTING_DETOUR_FACTOR):
+        logger.warning("Routing demo: precomputed file is for another model version or detour factor, "
+                       "computing live")
+        return {}
+    scenarios = {}
+    for scenario_id, data in (payload.get("scenarios") or {}).items():
+        if scenario_id in SCENARIOS and isinstance(data, dict) and data.get("requests") == public_requests(scenario_id):
+            scenarios[scenario_id] = data
+        else:
+            logger.warning("Routing demo: precomputed scenario %s does not match the literals", scenario_id)
+    return scenarios
+
+
+PRECOMPUTED: dict[str, dict] = load_precomputed()
+
+
+def precomputed(scenario_id: str) -> dict | None:
+    """Ready answer from the precomputed file: no model run, no network."""
+    data = PRECOMPUTED.get(scenario_id)
+    return None if data is None else {**data, "cached": True}
 
 
 def _saving(model: dict, baseline: dict | None) -> dict | None:
@@ -88,6 +147,8 @@ def _saving(model: dict, baseline: dict | None) -> dict | None:
 
 def compute(scenario_id: str) -> dict:
     """Run P, B1, B0 and C on one scenario (blocking; call in a worker thread)."""
+    from services import routing_model as rm
+
     requests = scenario_requests(scenario_id)
     weights = {f"Q{r.id}": r.weight_kg for r in requests}
     instance, _ = rm.build_instance(DEPOT, requests, rm.Fleet(capacity_kg=CAPACITY_KG))
@@ -121,9 +182,7 @@ def compute(scenario_id: str) -> dict:
             "depot": {"lat": DEPOT[0], "lon": DEPOT[1]},
             "default_pickup_window": ["09:00", "18:00"],
         },
-        "requests": [{"id": r.id, "lat": r.latitude, "lon": r.longitude, "weight_kg": r.weight_kg,
-                      "pickup_from": minutes_to_clock(r.pickup_from_min),
-                      "pickup_to": minutes_to_clock(r.pickup_to_min)} for r in requests],
+        "requests": public_requests(scenario_id),
         "methods": {"P": p, "B1": b1, "B0": b0},
         "comparison": {"vs_B1": _saving(p, b1), "vs_B0": _saving(p, b0)},
         "methodology": {
@@ -143,7 +202,10 @@ def compute(scenario_id: str) -> dict:
 
 
 async def demo_result(scenario_id: str) -> dict:
-    """Cached result; concurrent first requests compute once."""
+    """Precomputed result if valid, else computed live once; concurrent first requests compute once."""
+    ready = precomputed(scenario_id)
+    if ready is not None:
+        return ready
     if scenario_id in _cache:
         return {**_cache[scenario_id], "cached": True}
     lock = _locks.setdefault(scenario_id, asyncio.Lock())

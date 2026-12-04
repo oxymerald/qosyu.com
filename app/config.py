@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     OSRM_BASE_URL: str = "https://router.project-osrm.org"
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_BOT_USERNAME: str = ""
+    # Чат оператора для мгновенных уведомлений о новых заявках (id чата/группы или
+    # @канал). Без токена или chat_id уведомления просто не отправляются.
+    TELEGRAM_CHAT_ID: str = ""
     # --- AI (Gemini) ---
     AI_PROVIDER: str = "gemini"
     GEMINI_API_KEY: str = ""

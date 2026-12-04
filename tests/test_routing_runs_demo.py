@@ -3,7 +3,11 @@
 SQLite in memory, no network and no 2GIS quota."""
 import asyncio
 import csv
+import functools
 import io
+import json
+import tempfile
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -167,10 +171,15 @@ class GenerateZonesRecordsRunsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.run_endpoint("dbscan"), [])
 
 
+@functools.lru_cache(maxsize=None)
+def live_results():
+    return {name: routing_demo.compute(name) for name in routing_demo.SCENARIOS}
+
+
 class DemoComputeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.results = {name: routing_demo.compute(name) for name in routing_demo.SCENARIOS}
+        cls.results = live_results()
 
     def test_each_method_visits_every_request_once_within_capacity(self):
         for name, data in self.results.items():
@@ -216,13 +225,18 @@ class DemoComputeTests(unittest.TestCase):
 
 
 class DemoEndpointTests(unittest.IsolatedAsyncioTestCase):
+    """Live path: used only when the precomputed file does not match the model."""
+
     async def asyncSetUp(self):
         rate_limiter._local.clear()
         routing_demo._cache.clear()
+        self.no_file = patch.dict(routing_demo.PRECOMPUTED, clear=True)
+        self.no_file.start()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
 
     async def asyncTearDown(self):
         await self.client.aclose()
+        self.no_file.stop()
         routing_demo._cache.clear()
 
     async def test_cached_in_memory_and_computed_once_for_concurrent_calls(self):
@@ -251,6 +265,103 @@ class DemoEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.headers["retry-after"], "60")
         self.assertNotIn("atyrau-25", routing_demo._cache)
+
+
+class PrecomputedDemoTests(unittest.TestCase):
+    """The shipped file from scripts/precompute_demo.py is what production serves."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.payload = json.loads(routing_demo.CACHE_PATH.read_text(encoding="utf-8"))
+
+    def test_shipped_file_matches_the_vendored_model_and_both_scenarios(self):
+        self.assertEqual(self.payload["vendor_manifest_sha256"], vendor.manifest_digest())
+        self.assertEqual(set(routing_demo.load_precomputed()), set(routing_demo.SCENARIOS))
+        self.assertEqual(set(routing_demo.PRECOMPUTED), set(routing_demo.SCENARIOS))
+
+    def test_plans_equal_a_live_run_of_the_current_model(self):
+        """Same trips, distances, times and comparison as P, B1, B0 and C give today."""
+        def plan(data):
+            methods = {name: None if m is None else {
+                **{k: m[k] for k in ("method", "status", "termination", "distance_m", "duration_s",
+                                     "counterfactual")},
+                "trips": [{k: v for k, v in trip.items() if k != "path"} for trip in m["trips"]]}
+                for name, m in data["methods"].items()}
+            methodology = {k: v for k, v in data["methodology"].items()
+                           if k not in ("geometry", "geometry_source", "notes")}
+            notes = {k: v for k, v in data["methodology"]["notes"].items() if k != "distances"}
+            return (data["scenario"], data["requests"], methods, data["comparison"], methodology, notes)
+
+        for name, live in live_results().items():
+            self.assertEqual(plan(self.payload["scenarios"][name]), plan(live), name)
+
+    def test_every_trip_has_a_drawn_path_through_its_stops_in_order(self):
+        for name, data in self.payload["scenarios"].items():
+            depot = [data["scenario"]["depot"]["lat"], data["scenario"]["depot"]["lon"]]
+            point = {r["id"]: [r["lat"], r["lon"]] for r in data["requests"]}
+            legs = 0
+            for method in ("P", "B1", "B0"):
+                for trip in data["methods"][method]["trips"]:
+                    path = trip["path"]
+                    self.assertEqual((path[0], path[-1]), (depot, depot), (name, method))
+                    position = 0
+                    for stop in trip["stops"]:  # each stop is on the path, in trip order
+                        position = path.index(point[stop], position + 1)
+                    legs += len(trip["stops"]) + 1
+            source = data["methodology"]["geometry_source"]
+            self.assertEqual(source["legs_road"] + source["legs_straight"], source["legs_total"])
+            self.assertEqual(source["legs_total"], legs)
+            self.assertTrue(source["drawing_only"])
+            self.assertEqual(data["methodology"]["geometry"], "PRECOMPUTED_ROAD_GEOMETRY")
+            self.assertIn("предрасчитанная заранее", data["methodology"]["notes"]["distances"])
+            self.assertIn("матрице модели", data["methodology"]["notes"]["distances"])
+            self.assertIn("статистически незначима", data["methodology"]["notes"]["control"])
+
+    def test_stale_or_foreign_file_is_ignored(self):
+        def written(payload):
+            handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+            with handle:
+                json.dump(payload, handle)
+            self.addCleanup(Path(handle.name).unlink)
+            return Path(handle.name)
+
+        moved = json.loads(json.dumps(self.payload))
+        moved["scenarios"]["atyrau-12"]["requests"][0]["lat"] += 0.01
+        self.assertEqual(set(routing_demo.load_precomputed(written(moved))), {"atyrau-25"})
+        with self.assertLogs("qosyu.routing_demo", "WARNING"):
+            for change in ({"vendor_manifest_sha256": "0" * 64}, {"detour_factor": 1.5}, {"format": 99}):
+                self.assertEqual(routing_demo.load_precomputed(written({**self.payload, **change})), {})
+            self.assertEqual(routing_demo.load_precomputed(Path("/nonexistent/demo.json")), {})
+
+
+class PrecomputedDemoEndpointTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        rate_limiter._local.clear()
+        routing_demo._cache.clear()
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+
+    async def test_served_from_the_file_without_running_the_model(self):
+        with patch.object(routing_demo, "compute", side_effect=AssertionError("model must not run")), \
+                patch.object(rm, "run_methods", side_effect=AssertionError("model must not run")):
+            for name in routing_demo.SCENARIOS:
+                response = await self.client.post("/public/routing-demo", json={"scenario": name})
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertTrue(body["cached"])
+                self.assertEqual(set(body), {"scenario", "requests", "methods", "comparison", "methodology",
+                                             "computed_at", "cached"})
+                self.assertEqual(set(body["methods"]), {"P", "B1", "B0"})
+                self.assertEqual(body["methodology"]["control"]["method"], "C")
+                self.assertEqual(body["scenario"]["id"], name)
+        self.assertEqual(routing_demo._cache, {})
+
+    async def test_default_scenario_and_validation_still_apply(self):
+        response = await self.client.post("/public/routing-demo")
+        self.assertEqual(response.json()["scenario"]["id"], "atyrau-12")
+        self.assertEqual((await self.client.post("/public/routing-demo", json={"scenario": "x"})).status_code, 422)
 
 
 class LandingDemoMarkupTests(unittest.TestCase):
