@@ -1,6 +1,7 @@
 """2GIS contract and fallback tests; all provider responses are synthetic."""
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -107,14 +108,25 @@ class DgisTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(error.exception.status_code, expected)
                 self.assertNotIn("unit-test-secret", error.exception.detail)
 
-    async def test_status_exposes_presence_only_and_tiles_validate_bounds(self):
+    async def test_base_map_is_always_osm_and_status_exposes_presence_only(self):
         with patch.object(settings, "DGIS_API_KEY", "unit-test-secret"):
-            self.assertEqual(await maps.status(), {"provider": "2gis", "geocoder": True})
+            self.assertEqual(await maps.status(), {"provider": "osm", "geocoder": True})
             self.assertNotIn("unit-test-secret", json.dumps(await maps.status()))
-        for coords in [(20, 0, 0), (1, 2, 0), (1, -1, 0)]:
-            with self.assertRaises(HTTPException) as error:
-                await maps.tile(*coords, _=None)
-            self.assertEqual(error.exception.status_code, 422)
+        with patch.object(settings, "DGIS_API_KEY", ""):
+            self.assertEqual(await maps.status(), {"provider": "osm", "geocoder": False})
+        # No 2GIS raster tile proxy any more: the base map spends no 2GIS quota.
+        self.assertFalse(any("/tiles/" in route.path for route in maps.router.routes))
+        self.assertFalse(hasattr(maps, "tile"))
+
+    def test_frontend_has_no_2gis_tile_layer_or_quota_warning(self):
+        static = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
+        app_js = (static / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("/maps/tiles/", app_js)
+        self.assertNotIn("map.providerFallback", app_js)
+        self.assertIn("https://tile.openstreetmap.org/{z}/{x}/{y}.png", app_js)
+        self.assertNotIn("Raster Tiles", (static / "i18n.js").read_text(encoding="utf-8"))
+        # Untouched: per-stop "Open in 2GIS" links.
+        self.assertIn("https://2gis.kz/routeSearch/rsType/car/to/${lon},${lat}", app_js)
 
     async def test_unavailable_provider_falls_back_with_explicit_warning(self):
         with patch.object(settings, "DGIS_API_KEY", "unit-test-secret"), patch.object(dgis, "road_matrix", AsyncMock(side_effect=HTTPException(429, "quota"))), patch.object(dgis, "road_route", AsyncMock(side_effect=HTTPException(429, "quota"))), patch.object(geo, "osrm_trip", AsyncMock(return_value=None)):
