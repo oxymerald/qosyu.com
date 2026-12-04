@@ -10,6 +10,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     # --- Окружение ---
     ENVIRONMENT: str = "development"  # development | production
+    # Swagger UI (/docs) и схема /openapi.json. Не задано — включены везде, кроме
+    # production; true/false — явное решение (например, временно на проде).
+    API_DOCS_ENABLED: bool | None = None
 
     # --- Хранилища ---
     DATABASE_URL: str = "postgresql+asyncpg://qosyu:qosyu@localhost:5432/qosyu"
@@ -86,6 +89,12 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"
+
+    @property
+    def api_docs_enabled(self) -> bool:
+        if self.API_DOCS_ENABLED is not None:
+            return self.API_DOCS_ENABLED
+        return not self.is_production
 
     @property
     def cors_origins(self) -> list[str]:

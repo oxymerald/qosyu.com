@@ -98,9 +98,10 @@ app = FastAPI(
     description="Цифровая платформа первой мили экологической логистики",
     version="1.0.0",
     lifespan=lifespan,
-    docs_url=None if settings.is_production else "/docs",
+    # На проде схема API не публикуется (см. API_DOCS_ENABLED); ReDoc не используется.
+    docs_url="/docs" if settings.api_docs_enabled else None,
     redoc_url=None,
-    openapi_url=None if settings.is_production else "/openapi.json",
+    openapi_url="/openapi.json" if settings.api_docs_enabled else None,
 )
 
 # --- Middleware (порядок: снаружи внутрь) ---

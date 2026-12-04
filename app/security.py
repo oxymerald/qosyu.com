@@ -88,6 +88,10 @@ def rate_limit(scope: str, limit: int, window_seconds: int):
 
 
 class SecurityHeadersMiddleware:
+    # Геолокация нужна самому сайту (определение точки в форме заявки), но не чужим фреймам.
+    PERMISSIONS = "camera=(), microphone=(), payment=(), usb=(), geolocation=(self)"
+    # Умеренная политика: Leaflet с unpkg, тайлы OSM, локальные шрифты и inline-стили
+    # (атрибуты style в разметке) разрешены. Не ужесточать без проверки карты.
     CSP = (
         "default-src 'self'; "
         "script-src 'self' https://unpkg.com; "
@@ -115,7 +119,7 @@ class SecurityHeadersMiddleware:
                 headers.setdefault("X-Content-Type-Options", "nosniff")
                 headers.setdefault("X-Frame-Options", "DENY")
                 headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-                headers.setdefault("Permissions-Policy", "camera=(), microphone=(), payment=()")
+                headers.setdefault("Permissions-Policy", self.PERMISSIONS)
                 headers.setdefault("Content-Security-Policy", self.CSP)
                 if settings.is_production:
                     headers.setdefault(
