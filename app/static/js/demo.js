@@ -48,7 +48,6 @@ const QosyuDemo = (() => {
     const role=state.demo;
     if(method==="GET") {
       if(path==="/auth/features") return {telegram_enabled:false,telegram_bot:null};
-      if(path==="/maps/status") return {provider:"osm"};
       if(path==="/maps/search") return {items:requests.map(r=>({lat:r.latitude,lon:r.longitude,name:r.address}))};
       if(path==="/requests/my") {
         if(role!=="sme") return [];

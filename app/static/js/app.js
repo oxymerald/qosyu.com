@@ -79,7 +79,6 @@ const state = {
   sessionId: 0,
   requestOffset: 0,
   currentRouteZoneId: null,
-  mapProvider: null,
   selectedAddress: null,
   demo: null,
   recyclerFilters: null,
@@ -390,52 +389,12 @@ async function initMap() {
   if (state.map) return;
   const session = state.sessionId;
   await loadLeaflet();
-  const mapStatus = await api("/maps/status");
   if (session !== state.sessionId || !state.user || state.map) return;
   state.map = L.map("cabinetMap").setView([47.1167, 51.8833], 12);
-  state.mapProvider = mapStatus.provider;
-  const addOsm = () => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  // Base map: OpenStreetMap only. 2GIS stays for address search, routes and "Open in 2GIS".
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19,
   }).addTo(state.map);
-  if (mapStatus.provider === "2gis") {
-    const AuthorizedTiles = L.TileLayer.extend({
-      createTile(coords, done) {
-        const tile = document.createElement("img");
-        const controller = new AbortController();
-        tile._requestController = controller;
-        tile.alt = "";
-        fetch(`/maps/tiles/${coords.z}/${coords.x}/${coords.y}.png`, {
-          headers: { Authorization: `Bearer ${state.token}` }, signal: controller.signal,
-        }).then(async response => {
-          if (!response.ok) throw new Error(t("map.providerFallback"));
-          const blob = await response.blob();
-          if (controller.signal.aborted) return;
-          const url = URL.createObjectURL(blob);
-          tile._blobUrl = url;
-          tile.onload = () => { URL.revokeObjectURL(url); done(null, tile); };
-          tile.onerror = () => { URL.revokeObjectURL(url); done(new Error("Map tile failed"), tile); };
-          tile.src = url;
-        }).catch(err => {
-          if (controller.signal.aborted) return;
-          done(err, tile);
-          if (state.map && state.mapProvider === "2gis") {
-            state.mapProvider = "osm";
-            this.remove();
-            addOsm();
-            toast(t("map.providerFallback"), "error");
-          }
-        });
-        return tile;
-      },
-    });
-    const tiles = new AuthorizedTiles("", { maxZoom: 19,
-      attribution: '&copy; <a href="https://2gis.kz/atyrau">2ГИС</a>' });
-    tiles.on("tileunload", e => {
-      e.tile._requestController?.abort();
-      if (e.tile._blobUrl) URL.revokeObjectURL(e.tile._blobUrl);
-    });
-    tiles.addTo(state.map);
-  } else addOsm();
   state.markersLayer = L.layerGroup().addTo(state.map);
   state.zonesLayer = L.layerGroup().addTo(state.map);
   state.routeLayer = L.layerGroup().addTo(state.map);
