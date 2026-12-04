@@ -53,23 +53,42 @@ def cluster_requests(requests: list[WasteRequest], eps_km=2.0, min_samples=1):
     return list(clusters.values())
 
 
+def _zone(group, optimized_route: dict | None = None) -> CollectionZone:
+    lat = sum(r.latitude for r in group) / len(group)
+    lon = sum(r.longitude for r in group) / len(group)
+    return CollectionZone(
+        centroid_lat=lat,
+        centroid_lon=lon,
+        radius_km=max(haversine_km((lat, lon), (r.latitude, r.longitude)) for r in group),
+        total_weight_kg=sum(r.weight_kg for r in group),
+        request_ids=[r.id for r in group],
+        status=ZoneStatus.OPEN,
+        optimized_route=optimized_route,
+    )
+
+
 async def create_collection_zones(db: AsyncSession, requests: list[WasteRequest]):
     zones = []
     for group in cluster_requests(requests):
-        lat = sum(r.latitude for r in group) / len(group)
-        lon = sum(r.longitude for r in group) / len(group)
-        zone = CollectionZone(
-            centroid_lat=lat,
-            centroid_lon=lon,
-            radius_km=max(haversine_km((lat, lon), (r.latitude, r.longitude)) for r in group),
-            total_weight_kg=sum(r.weight_kg for r in group),
-            request_ids=[r.id for r in group],
-            status=ZoneStatus.OPEN,
-            optimized_route=None,
-        )
+        zone = _zone(group)
         db.add(zone)
         zones.append(zone)
     # Зоны и статусы заявок сохраняются одной транзакцией у вызывающего кода.
+    await db.flush()
+    return zones
+
+
+async def create_planned_zones(db: AsyncSession, plans) -> list[CollectionZone]:
+    """Zones from routing-model plans (services.routing_model.ZonePlan).
+
+    Model zones keep their requests in visiting order and store the model's route;
+    fallback groups are stored like DBSCAN zones. The caller commits.
+    """
+    zones = []
+    for plan in plans:
+        zone = _zone(plan.requests, plan.route)
+        db.add(zone)
+        zones.append(zone)
     await db.flush()
     return zones
 
@@ -235,6 +254,102 @@ async def osrm_trip(
         return None
 
 
+def _valid_line(shape) -> list[list[float]] | None:
+    """GeoJSON LineString -> Leaflet [lat, lon] points, or None if malformed."""
+    if not isinstance(shape, dict) or shape.get("type") != "LineString":
+        return None
+    coordinates = shape.get("coordinates")
+    if not isinstance(coordinates, list) or len(coordinates) < 2:
+        return None
+    for point in coordinates:
+        if not isinstance(point, list) or len(point) != 2:
+            return None
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in point):
+            return None
+        if not (-180 <= point[0] <= 180 and -90 <= point[1] <= 90):
+            return None
+    return [[lat, lon] for lon, lat in coordinates]
+
+
+async def osrm_route_in_order(
+    depot: tuple[float, float], stops: list[tuple[float, float]], order: list[int], osrm_url: str
+) -> dict | None:
+    """Road route through the stops in the given order (no reordering). None on failure."""
+    if not osrm_url or not stops:
+        return None
+    points = [depot] + [stops[i] for i in order] + [depot]
+    coords_str = ";".join(f"{lon},{lat}" for lat, lon in points)
+    url = f"{osrm_url.rstrip('/')}/route/v1/driving/{coords_str}?overview=full&geometries=geojson"
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            resp = await client.get(url)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        if not isinstance(data, dict) or data.get("code") != "Ok":
+            return None
+        routes = data.get("routes")
+        if not isinstance(routes, list) or not routes or not isinstance(routes[0], dict):
+            return None
+        route = routes[0]
+        legs = route.get("legs")
+        if not isinstance(legs, list) or len(legs) != len(points) - 1:
+            return None
+        distance, duration = route.get("distance"), route.get("duration")
+        if any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in (distance, duration)):
+            return None
+        geometry = _valid_line(route.get("geometry"))
+        if geometry is None:
+            return None
+        return {
+            "source": "osrm",
+            "waypoint_order": list(order),
+            "distance_meters": round(distance),
+            "duration_seconds": round(duration + STOP_SERVICE_MIN * 60 * len(stops)),
+            "geometry": geometry,
+        }
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+
+
+def local_route_in_order(depot: tuple[float, float], stops: list[tuple[float, float]], order: list[int]) -> dict:
+    """Straight segments in the given order; an explicit approximation."""
+    distance_km = _route_length(depot, stops, order) if stops else 0.0
+    duration_min = (distance_km / CITY_SPEED_KMH) * 60 + STOP_SERVICE_MIN * len(stops)
+    return {
+        "source": "heuristic",
+        "waypoint_order": list(order),
+        "distance_meters": round(distance_km * 1000),
+        "duration_seconds": round(duration_min * 60),
+        "geometry": [list(depot)] + [list(stops[i]) for i in order] + [list(depot)],
+    }
+
+
+async def compute_route_with_order(
+    depot: tuple[float, float], stops: list[tuple[float, float]], order: list[int], osrm_url: str
+) -> dict:
+    """Draw a route whose stop order is already decided (by the routing model).
+
+    2GIS (up to 8 stops) when a key is set, then OSRM, then straight segments.
+    The order is never changed.
+    """
+    from config import settings
+    from fastapi import HTTPException
+    warning = None
+    if settings.DGIS_API_KEY and 1 <= len(order) <= 8:
+        from services.dgis import road_route
+        try:
+            return await road_route(depot, stops, list(order))
+        except HTTPException:
+            warning = "2gis_unavailable"
+    route = await osrm_route_in_order(depot, stops, order, osrm_url)
+    if route is None:
+        route = local_route_in_order(depot, stops, order)
+    if warning:
+        route["provider_warning"] = warning
+    return route
+
+
 async def compute_route(
     depot: tuple[float, float], stops: list[tuple[float, float]], osrm_url: str, *, use_dgis=True
 ) -> dict:
@@ -292,6 +407,9 @@ async def compute_route_for_zone(zone_id: int) -> None:
                 await db.execute(select(CollectionZone).where(CollectionZone.id == zone_id))
             ).scalar_one_or_none()
             if zone is None:
+                return
+            if (zone.optimized_route or {}).get("source") == "qosyu_p":
+                # The routing model already fixed the order; never overwrite it.
                 return
             reqs = (
                 await db.execute(

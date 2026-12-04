@@ -53,6 +53,15 @@ services:
         value: "47.1167"
       - key: DEPOT_LON
         value: "51.8833"
+      # Switch to qosyu_p to plan zones with the research model (fallback: DBSCAN).
+      - key: ROUTING_MODEL
+        value: dbscan
+      - key: ROUTING_VEHICLE_CAPACITY_KG
+        value: "400"
+      - key: ROUTING_MAX_STOPS
+        value: "15"
+      - key: ROUTING_TIMEOUT_S
+        value: "3"
   - type: keyvalue
     name: qosyu-cache
     plan: free

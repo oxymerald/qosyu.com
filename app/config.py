@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     DEPOT_LAT: float = 47.1167  # Атырау
     DEPOT_LON: float = 51.8833
 
+    # --- Формирование зон сбора ---
+    # dbscan: прежняя группировка по расстоянию. qosyu_p: модель P из научной
+    # работы (app/vendor/qosyu_research) с учётом массы, грузоподъёмности и окон
+    # приёма; при любой ошибке или таймауте — откат на DBSCAN.
+    ROUTING_MODEL: Literal["dbscan", "qosyu_p"] = "dbscan"
+    ROUTING_VEHICLE_CAPACITY_KG: float = Field(default=400, ge=10, le=20_000)
+    ROUTING_VEHICLES: int = Field(default=0, ge=0, le=10)  # 0 — подобрать по массе
+    ROUTING_MAX_STOPS: int = Field(default=15, ge=2, le=20)  # заявок на один вызов модели
+    ROUTING_TIMEOUT_S: float = Field(default=3.0, gt=0, le=10)  # лимит одного вызова модели
+    ROUTING_DETOUR_FACTOR: float = Field(default=1.35, ge=1, le=3)  # прямая -> дорога
+
     # --- Первичный администратор (создаётся при старте, если задан) ---
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""

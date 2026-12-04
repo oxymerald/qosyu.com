@@ -15,10 +15,10 @@ from models import (
     WasteType,
     ZoneStatus,
 )
-from schemas import CollectionZoneOut, ZoneComplete
+from schemas import CollectionZoneOut, ZoneComplete, minutes_to_clock
 from services.collection_access import visible_zone_condition, zone_has_request
 from services.esg import CO2E_FORMULA_RU, calculate_co2_saved, zone_cardboard_weights
-from services.geo import compute_route, compute_route_for_zone
+from services.geo import compute_route, compute_route_for_zone, compute_route_with_order
 from security import rate_limit
 
 router = APIRouter()
@@ -56,7 +56,8 @@ async def map_requests(
     return {"truncated": len(rows) > limit, "items": [
         {"id": pickup.id, "zone_id": zone_id, "latitude": pickup.latitude, "longitude": pickup.longitude,
          "weight_kg": pickup.weight_kg, "status": pickup.status.value, "waste_type": pickup.waste_type.value,
-         "address": pickup.address, "pickup_note": pickup.pickup_note}
+         "address": pickup.address, "pickup_note": pickup.pickup_note,
+         "pickup_from": minutes_to_clock(pickup.pickup_from_min), "pickup_to": minutes_to_clock(pickup.pickup_to_min)}
         for pickup, zone_id in rows[:limit]
     ]}
 
@@ -158,7 +159,19 @@ async def zone_route(
     requests = [r for r, _ in rows]
     companies = {r.id: company for r, company in rows}
     stops = [(r.latitude, r.longitude) for r in requests]
-    route = await compute_route(depot, stops, settings.OSRM_BASE_URL)
+    planned = zone.optimized_route if (zone.optimized_route or {}).get("source") == "qosyu_p" else None
+    index = {r.id: i for i, r in enumerate(requests)}
+    if planned and sorted(planned.get("request_order") or []) == sorted(index):
+        # The routing model fixed the visiting order; providers only draw it.
+        route = await compute_route_with_order(
+            depot, stops, [index[rid] for rid in planned["request_order"]], settings.OSRM_BASE_URL
+        )
+        route["order_source"] = "qosyu_p"
+        planned_starts = dict(zip(planned["request_order"], planned.get("schedule", {}).get("service_starts", [])))
+    else:
+        planned = None
+        planned_starts = {}
+        route = await compute_route(depot, stops, settings.OSRM_BASE_URL)
 
     ordered_stops = []
     for position, stop_index in enumerate(route["waypoint_order"], start=1):
@@ -174,6 +187,9 @@ async def zone_route(
                 "company": companies.get(req.id),
                 "address": req.address,
                 "pickup_note": req.pickup_note,
+                "pickup_from": minutes_to_clock(req.pickup_from_min),
+                "pickup_to": minutes_to_clock(req.pickup_to_min),
+                "planned_at": planned_starts.get(req.id),
             }
         )
 
@@ -190,6 +206,7 @@ async def zone_route(
         "total_weight_kg": zone.total_weight_kg,
         "stops": ordered_stops,
         "geometry": route["geometry"],
+        "model": planned["model"] if planned else None,
     }
 
 

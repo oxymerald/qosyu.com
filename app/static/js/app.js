@@ -587,6 +587,16 @@ function renderCabinetSidebar() {
         <input class="field" id="reqAddress" maxlength="300" value="${esc(state.selectedAddress || "")}" />
         <label for="reqPickupNote">${esc(t("cab.pickupNote"))}</label>
         <textarea class="field" id="reqPickupNote" maxlength="500" rows="2" placeholder="${esc(t("cab.pickupHint"))}"></textarea>
+        <details class="form-extra">
+          <summary>${esc(t("cab.pickupWindow"))}</summary>
+          <p class="meta">${esc(t("cab.pickupWindowHint"))}</p>
+          <div class="field-pair">
+            <div><label for="reqPickupFrom">${esc(t("cab.pickupFrom"))}</label>
+              <input class="field" id="reqPickupFrom" type="time" min="08:00" max="20:00" step="900" /></div>
+            <div><label for="reqPickupTo">${esc(t("cab.pickupTo"))}</label>
+              <input class="field" id="reqPickupTo" type="time" min="08:00" max="20:00" step="900" /></div>
+          </div>
+        </details>
         <button class="btn btn-wine" id="createReqBtn">${esc(t("cab.createRequest"))}</button>
       </div>
       <div class="side-block">
@@ -636,6 +646,16 @@ function renderCabinetSidebar() {
         <h3>${esc(t("cab.openZones"))}</h3>
         <div id="sideOpenZones" class="side-stack"></div>
         <button class="btn btn-outline" id="genZonesBtn">${esc(t("cab.genZones"))}</button>
+        <details class="form-extra hidden" id="fleetBox">
+          <summary>${esc(t("cab.fleet"))}</summary>
+          <p class="meta">${esc(t("cab.fleetHint"))}</p>
+          <div class="field-pair">
+            <div><label for="fleetVehicles">${esc(t("cab.fleetVehicles"))}</label>
+              <input class="field" id="fleetVehicles" type="number" min="1" max="10" step="1" placeholder="${esc(t("cab.fleetAuto"))}" /></div>
+            <div><label for="fleetCapacity">${esc(t("cab.fleetCapacity"))}</label>
+              <input class="field" id="fleetCapacity" type="number" min="10" max="20000" step="10" /></div>
+          </div>
+        </details>
       </div>
       <div class="side-block">
         <h3>${esc(t("cab.myZones"))}</h3>
@@ -676,14 +696,16 @@ function renderCabinetSidebar() {
       const button = e.currentTarget;
       button.disabled = true;
       try {
-        const res = await api("/clustering/generate-zones", "POST");
+        const res = await api("/clustering/generate-zones", "POST", fleetOverride());
         toast(res.message, "success");
+        if (res.fallback_zones) toast(t("toast.zonesFallback"));
         await loadRecyclerSidebar();
         await loadMapData();
       } catch (err) { toast(err.message, "error"); }
       finally { button.disabled = false; }
     });
     loadRecyclerSidebar();
+    loadRoutingSettings();
     renderTelegramBlock();
   } else {
     box.innerHTML = `<div class="side-block"><p class="meta">${esc(t("admin.title"))} → ${esc(t("tab.admin"))}</p></div>`;
@@ -834,10 +856,22 @@ async function renderTelegramBlock() {
   });
 }
 
+// {} without a window, {pickup_from, pickup_to} for a valid one, false otherwise.
+function readPickupWindow() {
+  const from = document.getElementById("reqPickupFrom").value;
+  const to = document.getElementById("reqPickupTo").value;
+  if (!from && !to) return {};
+  const minutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+  if (!from || !to || minutes(from) < 480 || minutes(to) > 1200 || minutes(to) - minutes(from) < 60) return false;
+  return { pickup_from: from.slice(0, 5), pickup_to: to.slice(0, 5) };
+}
+
 async function createRequestFromMap() {
   const weight = parseFloat(document.getElementById("reqWeight").value);
   if (!Number.isFinite(weight) || weight <= 0 || weight > 50000) { toast(t("toast.needWeight"), "error"); return; }
   if (!state.selectedPoint) { toast(t("map.selectHint"), "error"); return; }
+  const pickupWindow = readPickupWindow();
+  if (pickupWindow === false) { toast(t("toast.pickupWindow"), "error"); return; }
   const center = { ...state.selectedPoint };
   const button = document.getElementById("createReqBtn");
   if (button.disabled) return;
@@ -850,10 +884,10 @@ async function createRequestFromMap() {
       longitude: center.lng,
       address: document.getElementById("reqAddress").value.trim() || null,
       pickup_note: document.getElementById("reqPickupNote").value.trim() || null,
+      ...pickupWindow,
     });
     toast(t("toast.requestCreated"), "success");
-    document.getElementById("reqWeight").value = "";
-    document.getElementById("reqPickupNote").value = "";
+    for (const id of ["reqWeight", "reqPickupNote", "reqPickupFrom", "reqPickupTo"]) document.getElementById(id).value = "";
     await loadSmeSidebar();
     await loadMapData();
   } catch (err) { toast(err.message, "error"); }
@@ -906,6 +940,29 @@ function openCompleteZoneModal(zoneId, declaredWeight) {
       document.getElementById("completeZoneError").textContent = err.message;
     } finally { submitBtn.disabled = false; }
   });
+}
+
+async function loadRoutingSettings() {
+  try {
+    const config = await api("/clustering/settings");
+    const box = document.getElementById("fleetBox");
+    if (!box || config.routing_model !== "qosyu_p") return;
+    document.getElementById("fleetCapacity").placeholder = String(config.capacity_kg);
+    if (config.vehicles) document.getElementById("fleetVehicles").placeholder = String(config.vehicles);
+    box.classList.remove("hidden");
+  } catch (_) { /* the override is optional; zones still use the server settings */ }
+}
+
+// Fleet override for one run of the routing model; null keeps the server settings.
+function fleetOverride() {
+  const box = document.getElementById("fleetBox");
+  if (!box || box.classList.contains("hidden")) return null;
+  const vehicles = Number.parseInt(document.getElementById("fleetVehicles").value, 10);
+  const capacity = Number.parseFloat(document.getElementById("fleetCapacity").value);
+  const body = {};
+  if (vehicles >= 1 && vehicles <= 10) body.vehicles = vehicles;
+  if (capacity >= 10 && capacity <= 20000) body.capacity_kg = capacity;
+  return Object.keys(body).length ? body : null;
 }
 
 async function loadRecyclerSidebar() {
@@ -1025,10 +1082,10 @@ async function showZoneRoute(zoneId, startOverride) {
       <div class="route-load"><span>${esc(t("route.totalWeight"))}</span><strong>${esc(route.total_weight_kg)} ${kg}</strong></div>
       ${route.approximate ? `<p class="route-warning">${esc(t("route.approxWarning"))}</p>` : ""}
       ${route.provider_warning ? `<p class="route-warning">${esc(t("route.providerFallback"))}</p>` : ""}
-      ${route.order_source === "2gis_matrix" ? `<p class="route-note">${esc(t("public.orderRoad"))}</p>` : route.source === "2gis" && route.order_source === "geographic" ? `<p class="route-warning">${esc(t("public.orderGeo"))}</p>` : ""}
-      <p class="route-note">${esc(t("route.limits"))}</p>
+      ${route.order_source === "qosyu_p" ? `<p class="route-note">${esc(t("route.orderModel"))}</p>` : route.order_source === "2gis_matrix" ? `<p class="route-note">${esc(t("public.orderRoad"))}</p>` : route.source === "2gis" && route.order_source === "geographic" ? `<p class="route-warning">${esc(t("public.orderGeo"))}</p>` : ""}
+      <p class="route-note">${esc(t(route.order_source === "qosyu_p" ? "route.limitsModel" : "route.limits"))}</p>
       <ol class="route-list">
-        ${route.stops.map((s, i) => `<li><button class="route-stop-button" data-stop="${i}"><span class="route-num">${s.order}</span><span><strong>${esc(s.company || "—")}</strong><br>${esc(wasteLabel(s.waste_type))} · ${esc(s.weight_kg)} ${kg}${pickupDetails(s)}</span></button></li>`).join("")}
+        ${route.stops.map((s, i) => `<li><button class="route-stop-button" data-stop="${i}"><span class="route-num">${s.order}</span><span><strong>${esc(s.company || "—")}</strong><br>${esc(wasteLabel(s.waste_type))} · ${esc(s.weight_kg)} ${kg}${s.planned_at ? ` · ${esc(t("route.plannedAt"))} ${esc(s.planned_at)}` : ""}${pickupDetails(s)}</span></button></li>`).join("")}
       </ol>
       <p class="meta route-src">${esc(srcLabel)}. ${esc(t(route.source === "2gis" ? "route.timeHint2gis" : "route.timeHint"))}</p>`;
     panel.classList.remove("hidden");
@@ -1655,7 +1712,8 @@ async function loadAdminRequests() {
 })();
 
 function pickupDetails(item) {
-  return `${item.address ? `<br><span class="pickup-address">${esc(item.address)}</span>` : ""}${item.pickup_note ? `<br><span class="meta pickup-note">${esc(item.pickup_note)}</span>` : ""}`;
+  const slot = item.pickup_from && item.pickup_to ? `<br><span class="meta">${esc(t("cab.pickupWindow"))}: ${esc(item.pickup_from)}–${esc(item.pickup_to)}</span>` : "";
+  return `${item.address ? `<br><span class="pickup-address">${esc(item.address)}</span>` : ""}${slot}${item.pickup_note ? `<br><span class="meta pickup-note">${esc(item.pickup_note)}</span>` : ""}`;
 }
 
 function setMapSheet(expanded) {
