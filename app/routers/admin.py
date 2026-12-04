@@ -1,6 +1,7 @@
 from datetime import date, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -196,6 +197,25 @@ async def list_requests(
         }
         for r, company in result.all()
     ]
+
+
+@router.get("/routing-stats", dependencies=[admin_only])
+async def routing_stats(
+    format: Literal["json", "csv"] = Query("json"),
+    limit: int = Query(50, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+):
+    """Routing-model runs (aggregates only). format=csv returns every row for analysis."""
+    from services import routing_runs
+
+    if format == "csv":
+        return Response(
+            content=await routing_runs.routing_runs_csv(db),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="routing_runs.csv"',
+                     "Cache-Control": "no-store"},
+        )
+    return await routing_runs.routing_stats(db, limit)
 
 
 @router.get("/pilot-applications", dependencies=[admin_only])

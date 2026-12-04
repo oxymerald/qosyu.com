@@ -52,6 +52,10 @@ async def generate_zones(
         fleet = routing_model.Fleet.from_settings(override.vehicles, override.capacity_kg)
         plans = await routing_model.plan_zones(pending, fleet)
         zones = await create_planned_zones(db, plans)
+        from services.routing_runs import build_runs
+
+        for run in build_runs(plans, zones, fleet):
+            db.add(run)
         fallbacks = [plan.fallback_reason for plan in plans if plan.fallback_reason]
         runs = {plan.route["model"]["scenario_id"]: plan.route["model"] for plan in plans if plan.route}
         report.update({

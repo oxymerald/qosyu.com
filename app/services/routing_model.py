@@ -232,40 +232,120 @@ def model_identity() -> dict:
 
 # ---------- solving ----------
 
-def solve(depot: tuple[float, float], requests: list, fleet: Fleet, budget_s: float) -> list[ZonePlan]:
-    """Run P synchronously (call it in a worker thread). Raises ModelUnavailable."""
+BASELINE_BUDGET_S = 1.0  # B0/B1 are single greedy passes; milliseconds for N <= 20
+
+
+def method_config(method: str):
+    """Frozen configuration of a method; P always takes epsilon* from the lock."""
+    if method == "P":
+        return model_config()
+    from qosyu_research.algorithms.config import FrozenMethodConfig
+
+    return FrozenMethodConfig.for_method(method)
+
+
+def run_methods(instance, budgets: dict[str, float], *, lock_wait_s: float | None = None) -> dict:
+    """Run research methods on one validated instance: {method: (RunResult | None, wall_s)}.
+
+    Only P, C, B0 and B1 (stdlib only). Each result was checked by the model's own
+    independent validator in ``Context.finish``. A failing baseline gives None;
+    a failing P raises ModelUnavailable.
+    """
+    from qosyu_research.algorithms.baselines import individual_pickup, nearest_neighbor
     from qosyu_research.algorithms.budget import Budget
     from qosyu_research.algorithms.common import Context
     from qosyu_research.algorithms.insertion import insertion_optimizer
-    from qosyu_research.validation import direct
 
-    instance, _ = build_instance(depot, requests, fleet)
-    if not _MODEL_LOCK.acquire(timeout=_LOCK_WAIT_S):
+    algorithms = {"P": insertion_optimizer, "C": insertion_optimizer,
+                  "B1": nearest_neighbor, "B0": individual_pickup}
+    if not _MODEL_LOCK.acquire(timeout=_LOCK_WAIT_S if lock_wait_s is None else lock_wait_s):
         raise ModelUnavailable("busy")
-    started = time.perf_counter()
+    results = {}
     try:
         with _real_matrices_allowed(instance):
-            try:
-                ctx = Context(instance, model_config(), Budget(budget_s))
-                result = insertion_optimizer(ctx)
-            except (RuntimeError, ValueError, OverflowError) as error:
-                raise ModelUnavailable("model_error", str(error)) from None
-            if result.solution is None:
-                raise ModelUnavailable("no_solution", str(result.termination_reason))
-            report = direct.validate_solution(instance, result.solution)
-            if not report.valid:
-                raise ModelUnavailable("invalid_solution", str(report.issues))
+            for method, budget_s in budgets.items():
+                started = time.perf_counter()
+                try:
+                    result = algorithms[method](Context(instance, method_config(method), Budget(budget_s)))
+                except (RuntimeError, ValueError, OverflowError) as error:
+                    if method == "P":
+                        raise ModelUnavailable("model_error", str(error)) from None
+                    logger.warning("Baseline %s failed: %s", method, error)
+                    result = None
+                results[method] = (result, time.perf_counter() - started)
     finally:
         _MODEL_LOCK.release()
-    wall_ms = round((time.perf_counter() - started) * 1000)
+    return results
+
+
+def trip_seconds(instance, request_ids) -> int:
+    """Driving + loading + unloading of one trip.
+
+    The model's canonical schedule departs as early as possible and may wait for a
+    window to open; waiting is not counted as trip time.
+    """
+    index = {rid: i for i, rid in enumerate(instance.row_order)}
+    service = {r.request_id: r.service_time_s for r in instance.requests}
+    path = [0, *(index[rid] for rid in request_ids), 0]
+    return (sum(instance.time_matrix[a][b] for a, b in zip(path, path[1:]))
+            + sum(service[rid] for rid in request_ids) + UNLOAD_S)
+
+
+def trip_distance(instance, request_ids) -> int:
+    index = {rid: i for i, rid in enumerate(instance.row_order)}
+    path = [0, *(index[rid] for rid in request_ids), 0]
+    return sum(instance.distance_matrix[a][b] for a, b in zip(path, path[1:]))
+
+
+def method_summary(instance, method: str, result) -> dict | None:
+    """Comparable totals of one method on one instance (same matrices for all methods)."""
+    if result is None:
+        return None
+    summary = {"method": method, "status": str(result.status), "termination": str(result.termination_reason),
+               "runtime_ms": round(result.runtime_s * 1000)}
+    if method == "B0":
+        # Counterfactual: every request is its own trip from the depot (section 1.4 of the work).
+        trips = [(rid,) for rid in instance.row_order[1:]]
+        distance = result.diagnostics.get("D0_m")
+        if distance is None:
+            return None
+        return {**summary, "counterfactual": True, "trips": [list(t) for t in trips], "distance_m": distance,
+                "duration_s": sum(trip_seconds(instance, t) for t in trips)}
+    if result.solution is None:
+        return {**summary, "trips": None, "distance_m": None, "duration_s": None}
+    trips = [route.request_ids for route in result.solution.routes if route.request_ids]
+    return {**summary, "trips": [list(t) for t in trips], "distance_m": result.solution.total_distance_m,
+            "duration_s": sum(trip_seconds(instance, t) for t in trips)}
+
+
+def solve(depot: tuple[float, float], requests: list, fleet: Fleet, budget_s: float) -> list[ZonePlan]:
+    """Run P synchronously (call it in a worker thread). Raises ModelUnavailable.
+
+    B1 and B0 run on the same instance for the routing_runs statistics only;
+    they never influence the plan.
+    """
+    instance, _ = build_instance(depot, requests, fleet)
+    results = run_methods(instance, {"P": budget_s, "B1": BASELINE_BUDGET_S, "B0": BASELINE_BUDGET_S})
+    result, wall_s = results["P"]
+    if result.solution is None:
+        raise ModelUnavailable("no_solution", str(result.termination_reason))
 
     by_id = {f"Q{r.id}": r for r in requests}
+    p_summary = method_summary(instance, "P", result)
+    baselines = {}
+    for method in ("B1", "B0"):
+        summary = method_summary(instance, method, results[method][0])
+        if summary:
+            baselines[method] = {k: summary[k] for k in ("status", "termination", "distance_m", "duration_s")}
     run = {**model_identity(), "scenario_id": instance.metadata.scenario_id,
            "status": str(result.status), "termination": str(result.termination_reason),
-           "runtime_ms": wall_ms, "construction_ms": round(result.construction_runtime_s * 1000),
+           "runtime_ms": round(wall_s * 1000), "construction_ms": round(result.construction_runtime_s * 1000),
            "local_search_ms": round(result.local_search_runtime_s * 1000),
            "n_requests": len(requests), "n_vehicles": len(instance.vehicles),
-           "capacity_kg": fleet.capacity_kg, "total_distance_m": result.solution.total_distance_m,
+           "n_routes": len(p_summary["trips"]), "capacity_kg": fleet.capacity_kg,
+           "total_weight_kg": sum(r.weight_kg for r in requests),
+           "total_distance_m": result.solution.total_distance_m, "total_duration_s": p_summary["duration_s"],
+           "baselines": baselines,
            "distance_model": DISTANCE_MODEL, "detour_factor": settings.ROUTING_DETOUR_FACTOR,
            "speed_kmh": SPEED_KMH}
     plans = []
@@ -273,18 +353,13 @@ def solve(depot: tuple[float, float], requests: list, fleet: Fleet, budget_s: fl
         if not route.request_ids:
             continue
         ordered = [by_id[rid] for rid in route.request_ids]
-        path = [0, *(instance.row_order.index(rid) for rid in route.request_ids), 0]
-        # Driving + loading + unloading; the model's canonical schedule departs as
-        # early as possible and may wait for a window to open, which is not trip time.
-        trip_s = (sum(instance.time_matrix[a][b] for a, b in zip(path, path[1:]))
-                  + sum(service_seconds(r.weight_kg) for r in ordered) + UNLOAD_S)
         plans.append(ZonePlan(ordered, {
             "source": MODEL_ID,
             "approximate": True,
             "request_order": [r.id for r in ordered],
             "waypoint_order": list(range(len(ordered))),
             "distance_meters": schedule.distance_m,
-            "duration_seconds": trip_s,
+            "duration_seconds": trip_seconds(instance, route.request_ids),
             "load_kg": schedule.load_g / 1000,
             # Canonical model schedule: earliest feasible departure (section 1.3 of the work).
             "schedule": {"earliest_departure": _clock(schedule.departure_s),

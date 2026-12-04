@@ -55,6 +55,47 @@ class PilotApplication(Base):
     language = Column(String(2), nullable=False, default="ru")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+class RoutingRun(Base):
+    """One routing-model call during zone generation, for the research statistics.
+
+    Aggregates only: no coordinates, addresses or company data. B1 and B0 are
+    computed on the same instance and never influence the plan.
+    """
+    __tablename__ = "routing_runs"
+    id = Column(Integer, primary_key=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    trigger = Column(String(20), nullable=False, default="generate_zones")
+    outcome = Column(String(10), nullable=False)  # model | fallback
+    fallback_reason = Column(String(40), nullable=True)
+    scenario_id = Column(String(64), nullable=True)
+    method = Column(String(8), nullable=False, default="P")
+    methodology_version = Column(String(20), nullable=True)
+    epsilon = Column(String(20), nullable=True)
+    config_hash = Column(String(64), nullable=True)
+    vendor_manifest_sha256 = Column(String(64), nullable=True)
+    status = Column(String(32), nullable=True)
+    termination = Column(String(32), nullable=True)
+    runtime_ms = Column(Integer, nullable=True)
+    construction_ms = Column(Integer, nullable=True)
+    local_search_ms = Column(Integer, nullable=True)
+    n_requests = Column(Integer, nullable=False)
+    n_vehicles = Column(Integer, nullable=True)
+    n_routes = Column(Integer, nullable=True)
+    capacity_kg = Column(Float, nullable=True)
+    total_weight_kg = Column(Float, nullable=False)
+    distance_m = Column(Integer, nullable=True)
+    duration_s = Column(Integer, nullable=True)
+    b1_distance_m = Column(Integer, nullable=True)
+    b1_duration_s = Column(Integer, nullable=True)
+    b0_distance_m = Column(Integer, nullable=True)
+    b0_duration_s = Column(Integer, nullable=True)
+    distance_model = Column(String(64), nullable=True)
+    detour_factor = Column(Float, nullable=True)
+    max_stops = Column(Integer, nullable=True)
+    timeout_s = Column(Float, nullable=True)
+    zone_ids = Column(JSON, nullable=False, default=list)
+
+
 class WasteRequest(Base):
     __tablename__ = "waste_requests"
     id = Column(Integer, primary_key=True)
