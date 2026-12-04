@@ -108,6 +108,23 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Gemini API", legal.text)
         self.assertIn('<html lang="ru">', (await self.client.get("/?lang=invalid")).text)
 
+    async def test_privacy_lists_third_party_services_in_every_locale(self):
+        services = {
+            "ru": ["2ГИС", "OpenStreetMap", "Google Gemini", "Telegram"],
+            "en": ["2GIS", "OpenStreetMap", "Google Gemini", "Telegram"],
+            "kk": ["2ГИС", "OpenStreetMap", "Google Gemini", "Telegram"],
+        }
+        no_contacts = {"ru": "Контакты и комментарии не передаются", "en": "Contact details and comments are not sent",
+                       "kk": "Байланыс деректері мен түсініктемелер берілмейді"}
+        for lang, names in services.items():
+            with self.subTest(lang=lang):
+                page = (await self.client.get(f"/privacy?lang={lang}")).text
+                items = page.split("<ul>", 1)[1].split("</ul>", 1)[0]
+                for name in names:
+                    self.assertIn(f"<li>{name} — ", items)
+                telegram = items.split("<li>Telegram — ", 1)[1].split("</li>", 1)[0]
+                self.assertIn(no_contacts[lang], telegram)
+
     async def test_contact_links_in_pilot_and_footer_for_all_locales(self):
         locations = {"ru": "Атырау, Казахстан", "en": "Atyrau, Kazakhstan", "kk": "Атырау, Қазақстан"}
         with patch.multiple(settings,
