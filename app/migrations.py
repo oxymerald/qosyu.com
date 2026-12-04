@@ -31,6 +31,8 @@ async def upgrade_schema(conn, schema: str):
     identifier = conn.dialect.identifier_preparer.quote_identifier(schema)
     await conn.execute(text(f"ALTER TABLE {identifier}.waste_requests ADD COLUMN IF NOT EXISTS address VARCHAR(300)"))
     await conn.execute(text(f"ALTER TABLE {identifier}.waste_requests ADD COLUMN IF NOT EXISTS pickup_note VARCHAR(500)"))
+    for column in ("pickup_from_min", "pickup_to_min"):
+        await conn.execute(text(f"ALTER TABLE {identifier}.waste_requests ADD COLUMN IF NOT EXISTS {column} SMALLINT"))
     await conn.execute(
         text(f"ALTER TABLE IF EXISTS {identifier}.users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0")
     )

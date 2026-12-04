@@ -1,15 +1,28 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config import settings
 from database import get_db
 from dependencies import get_current_user, require_roles
 from models import CollectionZone, RequestStatus, UserRole, WasteRequest, ZoneStatus
-from schemas import CollectionZoneOut
+from schemas import DEFAULT_PICKUP_WINDOW_MIN, CollectionZoneOut, GenerateZonesIn, minutes_to_clock
 from security import rate_limit
-from services.geo import compute_route_for_zone, create_collection_zones
+from services.geo import compute_route_for_zone, create_collection_zones, create_planned_zones
 
 router = APIRouter()
+
+
+@router.get("/settings")
+async def routing_settings(_=Depends(require_roles(UserRole.RECYCLER, UserRole.ADMIN))):
+    """What the zone button will use, so the interface can offer the fleet override."""
+    return {
+        "routing_model": settings.ROUTING_MODEL,
+        "capacity_kg": settings.ROUTING_VEHICLE_CAPACITY_KG,
+        "vehicles": settings.ROUTING_VEHICLES or None,
+        "max_stops": settings.ROUTING_MAX_STOPS,
+        "default_pickup_window": [minutes_to_clock(m) for m in DEFAULT_PICKUP_WINDOW_MIN],
+    }
 
 
 @router.post(
@@ -18,6 +31,7 @@ router = APIRouter()
 )
 async def generate_zones(
     background_tasks: BackgroundTasks,
+    fleet_override: GenerateZonesIn | None = Body(None),
     db: AsyncSession = Depends(get_db),
     _=Depends(require_roles(UserRole.RECYCLER, UserRole.ADMIN)),
 ):
@@ -30,15 +44,35 @@ async def generate_zones(
         raise HTTPException(
             status_code=409, detail="Нет заявок в ожидании — сначала создайте заявку"
         )
-    zones = await create_collection_zones(db, pending)
+    report = {"routing_model": settings.ROUTING_MODEL}
+    if settings.ROUTING_MODEL == "qosyu_p":
+        from services import routing_model
+
+        override = fleet_override or GenerateZonesIn()
+        fleet = routing_model.Fleet.from_settings(override.vehicles, override.capacity_kg)
+        plans = await routing_model.plan_zones(pending, fleet)
+        zones = await create_planned_zones(db, plans)
+        fallbacks = [plan.fallback_reason for plan in plans if plan.fallback_reason]
+        runs = {plan.route["model"]["scenario_id"]: plan.route["model"] for plan in plans if plan.route}
+        report.update({
+            "model_zones": len(plans) - len(fallbacks),
+            "fallback_zones": len(fallbacks),
+            "fallback_reasons": sorted(set(fallbacks)),
+            "fleet": {"vehicles": fleet.vehicles, "capacity_kg": fleet.capacity_kg},
+            "model_runs": [{k: run[k] for k in ("scenario_id", "termination", "runtime_ms", "n_requests",
+                                                "n_vehicles", "total_distance_m")} for run in runs.values()],
+        })
+    else:
+        zones = await create_collection_zones(db, pending)
     clustered_ids = {rid for z in zones for rid in z.request_ids}
     for req in pending:
         if req.id in clustered_ids:
             req.status = RequestStatus.CLUSTERED
     await db.commit()
     for zone in zones:
-        background_tasks.add_task(compute_route_for_zone, zone.id)
-    return {"message": f"Создано зон: {len(zones)}", "zone_ids": [z.id for z in zones]}
+        if (zone.optimized_route or {}).get("source") != "qosyu_p":
+            background_tasks.add_task(compute_route_for_zone, zone.id)
+    return {"message": f"Создано зон: {len(zones)}", "zone_ids": [z.id for z in zones], **report}
 
 
 @router.get("/zones/open", response_model=list[CollectionZoneOut])

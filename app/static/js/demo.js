@@ -114,6 +114,9 @@ const QosyuDemo = (() => {
       if(!r||r.status!=="pending") throw new Error(t("demo.unavailable"));
       requests=requests.filter(r=>r.id!==id);return null;
     }
+    if(path==="/clustering/settings"&&role==="recycler") {
+      return {routing_model:"dbscan",capacity_kg:400,vehicles:null,max_stops:15,default_pickup_window:["09:00","18:00"]};
+    }
     if(method==="POST"&&path==="/clustering/generate-zones"&&role==="recycler") {
       const pending=requests.filter(r=>r.status==="pending");
       if(pending.length) {

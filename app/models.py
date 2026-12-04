@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, Enum, ForeignKey, Boolean, JSON, Text, BigInteger, MetaData
+from sqlalchemy import Column, Integer, String, Float, DateTime, Enum, ForeignKey, Boolean, JSON, Text, BigInteger, MetaData, SmallInteger
 from geoalchemy2 import Geometry
 from sqlalchemy.orm import declarative_base, relationship
 from sqlalchemy.sql import func
@@ -65,6 +65,9 @@ class WasteRequest(Base):
     longitude = Column(Float, nullable=False)
     address = Column(String(300), nullable=True)
     pickup_note = Column(String(500), nullable=True)
+    # Optional pickup window, minutes after local midnight; NULL means the default 09:00-18:00.
+    pickup_from_min = Column(SmallInteger, nullable=True)
+    pickup_to_min = Column(SmallInteger, nullable=True)
     location_geom = Column(Geometry('POINT', srid=4326), nullable=False)
     status = Column(Enum(RequestStatus), default=RequestStatus.PENDING, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

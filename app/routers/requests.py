@@ -30,6 +30,8 @@ async def create_request(
         longitude=req.longitude,
         address=req.address,
         pickup_note=req.pickup_note,
+        pickup_from_min=req.pickup_window_min[0],
+        pickup_to_min=req.pickup_window_min[1],
         location_geom=func.ST_SetSRID(func.ST_MakePoint(req.longitude, req.latitude), 4326),
         status=RequestStatus.PENDING,
     )

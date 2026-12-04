@@ -570,3 +570,9 @@ button, input, select, textarea, .workspace .leaflet-container, .leaflet-popup-c
   .header-user { width: 100%; text-align: right; overflow-wrap: anywhere; }
   .header-actions .btn { white-space: normal; text-align: center; }
 }
+
+/* Optional form sections: pickup window, fleet override */
+.form-extra { margin: 0.4rem 0 0.6rem; }
+.form-extra > summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; padding: 0.25rem 0; }
+.form-extra .field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.form-extra .field-pair .field { width: 100%; min-width: 0; }

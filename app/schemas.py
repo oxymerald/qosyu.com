@@ -3,6 +3,7 @@ from typing import Literal, Optional
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     EmailStr,
     Field,
     computed_field,
@@ -95,6 +96,24 @@ class Token(BaseModel):
 
 # ========== Заявки ==========
 
+# Pickup windows are local times of one collection day. Requests without a
+# window are planned with the default; the routing model plans 08:00-20:00.
+PICKUP_DAY_START_MIN = 8 * 60
+PICKUP_DAY_END_MIN = 20 * 60
+DEFAULT_PICKUP_WINDOW_MIN = (9 * 60, 18 * 60)
+MIN_PICKUP_WINDOW_MIN = 60
+_CLOCK_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+def clock_to_minutes(value: str) -> int:
+    hours, minutes = value.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def minutes_to_clock(value: Optional[int]) -> Optional[str]:
+    return None if value is None else f"{value // 60:02d}:{value % 60:02d}"
+
+
 class WasteRequestCreate(BaseModel):
     waste_type: WasteType
     weight_kg: float = Field(..., gt=0, le=50_000)
@@ -102,11 +121,31 @@ class WasteRequestCreate(BaseModel):
     longitude: float = Field(..., ge=-180, le=180)
     address: Optional[str] = Field(None, max_length=300)
     pickup_note: Optional[str] = Field(None, max_length=500)
+    pickup_from: Optional[str] = Field(None, pattern=_CLOCK_PATTERN, description="HH:MM, local time")
+    pickup_to: Optional[str] = Field(None, pattern=_CLOCK_PATTERN, description="HH:MM, local time")
 
     @field_validator("address", "pickup_note")
     @classmethod
     def clean_pickup_text(cls, value):
         return value.strip() or None if value is not None else None
+
+    @model_validator(mode="after")
+    def check_pickup_window(self):
+        if (self.pickup_from is None) != (self.pickup_to is None):
+            raise ValueError("Укажите начало и конец окна приёма")
+        if self.pickup_from is not None:
+            start, end = clock_to_minutes(self.pickup_from), clock_to_minutes(self.pickup_to)
+            if start < PICKUP_DAY_START_MIN or end > PICKUP_DAY_END_MIN:
+                raise ValueError("Окно приёма должно быть между 08:00 и 20:00")
+            if end - start < MIN_PICKUP_WINDOW_MIN:
+                raise ValueError("Окно приёма должно быть не короче часа")
+        return self
+
+    @property
+    def pickup_window_min(self) -> tuple[Optional[int], Optional[int]]:
+        if self.pickup_from is None:
+            return None, None
+        return clock_to_minutes(self.pickup_from), clock_to_minutes(self.pickup_to)
 
 
 class WasteRequestOut(BaseModel):
@@ -118,8 +157,20 @@ class WasteRequestOut(BaseModel):
     longitude: float
     address: Optional[str] = None
     pickup_note: Optional[str] = None
+    pickup_from_min: Optional[int] = Field(default=None, exclude=True)
+    pickup_to_min: Optional[int] = Field(default=None, exclude=True)
     status: RequestStatus
     created_at: datetime
+
+    @computed_field
+    @property
+    def pickup_from(self) -> Optional[str]:
+        return minutes_to_clock(self.pickup_from_min)
+
+    @computed_field
+    @property
+    def pickup_to(self) -> Optional[str]:
+        return minutes_to_clock(self.pickup_to_min)
 
     class Config:
         from_attributes = True
@@ -172,6 +223,13 @@ class OrderStatusUpdate(BaseModel):
 
 
 # ========== Зоны (переработчик) ==========
+
+class GenerateZonesIn(BaseModel):
+    """Optional fleet override for one run of the routing model."""
+    model_config = ConfigDict(extra="forbid")
+    vehicles: Optional[int] = Field(None, ge=1, le=10)
+    capacity_kg: Optional[float] = Field(None, ge=10, le=20_000)
+
 
 class ZoneComplete(BaseModel):
     actual_weight_kg: Optional[float] = Field(None, gt=0, le=1_000_000)
