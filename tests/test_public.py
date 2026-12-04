@@ -28,9 +28,13 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
 
         app.dependency_overrides[get_db] = isolated_db
         rate_limiter._local.clear()
+        # Never reach the real Telegram API, even with a configured local .env.
+        self.alerts = patch("services.telegram_notify.send_alert", AsyncMock(return_value=True))
+        self.alert = self.alerts.start()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
 
     async def asyncTearDown(self):
+        self.alerts.stop()
         await self.client.aclose()
         app.dependency_overrides.clear()
         await self.engine.dispose()
@@ -83,6 +87,7 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
             response = await client.post("/public/pilot", json={"company_name": "Cafe", "contact": "test@example.com"})
         self.assertEqual(response.status_code, 500)
         self.assertNotIn("isolated database failure", response.text)
+        self.alert.assert_not_awaited()  # no alert about an application that was not saved
 
     async def test_localized_metadata_and_legal_urls_are_available_without_js(self):
         for lang, copy in COPY.items():

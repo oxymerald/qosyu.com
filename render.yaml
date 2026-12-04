@@ -47,6 +47,12 @@ services:
         value: "true"
       - key: DGIS_MATRIX_DAILY_REQUESTS
         value: "24"
+      # Optional Telegram bot and operator alerts about new requests; leave empty to disable.
+      # Note: a token also starts the bot (polling) in this service.
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
       - key: OSRM_BASE_URL
         value: https://router.project-osrm.org
       - key: DEPOT_LAT

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,6 +7,7 @@ from dependencies import get_current_user, require_roles
 from models import RequestStatus, User, UserRole, WasteRequest
 from schemas import WasteRequestCreate, WasteRequestOut
 from security import rate_limit
+from services import telegram_notify
 
 router = APIRouter()
 
@@ -19,6 +20,7 @@ router = APIRouter()
 )
 async def create_request(
     req: WasteRequestCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_roles(UserRole.SME)),
 ):
@@ -35,9 +37,12 @@ async def create_request(
         location_geom=func.ST_SetSRID(func.ST_MakePoint(req.longitude, req.latitude), 4326),
         status=RequestStatus.PENDING,
     )
+    company_name = current_user.company_name
     db.add(new_req)
     await db.commit()
     await db.refresh(new_req)
+    # Operator alert after the response; it never fails or delays the request.
+    background_tasks.add_task(telegram_notify.send_alert, telegram_notify.request_text(new_req, company_name))
     return new_req
 
 

@@ -63,8 +63,12 @@
     return request.pickup_from ? `${t("cab.pickupWindow")}: ${request.pickup_from}–${request.pickup_to}` : t("modelDemo.defaultWindow");
   }
 
+  // Precomputed street geometry (drawing only); otherwise schematic straight segments.
+  const roads = data => data.methodology?.geometry === "PRECOMPUTED_ROAD_GEOMETRY";
+
   function drawMap(data) {
     const method = data.methods[demo.method];
+    const alongRoads = roads(data);
     const depot = [data.scenario.depot.lat, data.scenario.depot.lon];
     const byId = Object.fromEntries(data.requests.map(r => [r.id, r]));
     demo.layer.clearLayers();
@@ -72,8 +76,11 @@
     (method?.trips || []).forEach((trip, index) => {
       const color = demo.method === "B0" ? B0_COLOR : COLORS[index % COLORS.length];
       trip.stops.forEach(id => { colorOf[id] = color; });
-      L.polyline([depot, ...trip.stops.map(id => [byId[id].lat, byId[id].lon]), depot], {
-        color, weight: demo.method === "B0" ? 2 : 4, opacity: demo.method === "B0" ? 0.55 : 0.9, dashArray: "8 6",
+      const line = alongRoads && trip.path?.length > 1
+        ? trip.path : [depot, ...trip.stops.map(id => [byId[id].lat, byId[id].lon]), depot];
+      L.polyline(line, {
+        color, weight: demo.method === "B0" ? 2 : 4, opacity: demo.method === "B0" ? 0.55 : 0.9,
+        dashArray: alongRoads ? null : "8 6", interactive: false,
       }).addTo(demo.layer);
     });
     for (const request of data.requests) {
@@ -134,7 +141,7 @@
     return `<p>${esc(t("modelDemo.noteControl"))}</p>${control}
       <p>${esc(t("modelDemo.noteB1"))}</p>
       <p>${esc(t("modelDemo.noteB0"))}</p>
-      <p>${esc(t("modelDemo.noteDistances"))}</p>
+      <p>${esc(t(roads(data) ? "modelDemo.noteDistancesRoads" : "modelDemo.noteDistances"))}</p>
       <p class="meta">${esc(fill(t("modelDemo.noteVersion"), { version: m.methodology_version, eps: m.epsilon, budget: number(m.budget_s.P, 0), hash: String(m.config_hash).slice(0, 12) }))}</p>`;
   }
 
@@ -145,6 +152,9 @@
     document.getElementById("modelDemoLegend").innerHTML = legend(data);
     document.getElementById("modelDemoCards").innerHTML = cards(data);
     document.getElementById("modelDemoMethod").innerHTML = methodology(data);
+    const caption = document.getElementById("modelDemoCaption");
+    caption.dataset.i18n = roads(data) ? "modelDemo.roads" : "modelDemo.schematic";
+    caption.textContent = t(caption.dataset.i18n);
   }
 
   async function open(scroll) {

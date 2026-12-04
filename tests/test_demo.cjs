@@ -53,3 +53,16 @@ test("cancellation cannot remove a clustered request",async()=>{
   await api.request(`/requests/${request.id}`,"DELETE");
   assert.equal((await api.request("/requests/my")).length,6);
 });
+
+test("2GIS stop link uses longitude first and rejects bad coordinates",()=>{
+  const source=fs.readFileSync(path.join(__dirname,"../app/static/js/app.js"),"utf8");
+  const fn=source.match(/\nfunction dgisRouteUrl\(lat, lon\) \{[\s\S]*?\n\}\n/);
+  assert.ok(fn,"dgisRouteUrl must stay a top-level function in app.js");
+  const context=vm.createContext({});
+  vm.runInContext(fn[0],context);
+  const url=vm.runInContext("dgisRouteUrl",context);
+  assert.equal(url(47.1167,51.8833),"https://2gis.kz/routeSearch/rsType/car/to/51.8833,47.1167");
+  assert.equal(url("47.1","51.9"),"https://2gis.kz/routeSearch/rsType/car/to/51.9,47.1");
+  for(const [lat,lon] of [[null,51.9],[47.1,undefined],["",51.9],[NaN,1],[95,51],[47,"x"]]) assert.equal(url(lat,lon),null);
+  assert.match(source,/class="route-2gis" href="\$\{esc\(url\)\}" target="_blank" rel="noopener noreferrer"/);
+});

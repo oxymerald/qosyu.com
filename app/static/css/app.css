@@ -530,6 +530,11 @@ button:disabled { cursor: wait; opacity: .55; }
 .route-stop-button:hover { background: #faf3f5; border-color: #d9a8b6; }
 .route-stop-button:focus-visible, .map-sheet-toggle:focus-visible { outline: 2px solid #990011; outline-offset: 2px; }
 .route-stop-button .route-num { width: 25px; height: 25px; }
+.route-list li.route-item { flex-direction: column; align-items: stretch; gap: 4px; }
+.route-2gis { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; max-width: calc(100% - 43px); margin-left: 43px; padding: 4px 10px; border: 1px solid #d9a8b6; border-radius: 999px; background: #fff; color: #990011; font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; overflow-wrap: anywhere; }
+.route-2gis:hover { background: #faf3f5; }
+.route-2gis:focus-visible { outline: 2px solid #990011; outline-offset: 2px; }
+@media (max-width: 760px) { .route-2gis { min-height: 40px; padding: 6px 14px; font-size: 13px; } }
 .pickup-address { font-size: 13px; color: #363c48; overflow-wrap: anywhere; }
 .pickup-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (min-width: 761px) and (max-width: 1100px) {
