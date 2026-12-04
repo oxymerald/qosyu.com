@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parent / "static"
 ORIGIN = "https://qosyu.com"
 COPY = {
     "ru": {
-        "title": "QOSYU — исследовательский прототип сбора вторсырья",
-        "description": "QOSYU — исследовательский прототип сбора вторсырья от МСБ. Одиночные маршруты — API 2ГИС; многоадресная маршрутизация с ограничениями проверяется в тестовом контуре.",
+        "title": "Qosyu — Умный сбор вторсырья в Атырау",
+        "description": "Заявки на вывоз вторсырья на карте, маршруты для переработчиков и чат для договорённостей в Атырау. Присоединяйся к локальному проекту.",
         "privacy": "Политика конфиденциальности", "terms": "Условия использования", "home": "На главную",
         "privacy_text": [
             "QOSYU обрабатывает email, название организации и данные учётной записи, а также адреса, координаты, массу, вид сырья и статусы заявок. Пароли хранятся как хэши bcrypt.",
@@ -29,8 +29,8 @@ COPY = {
         ],
     },
     "en": {
-        "title": "QOSYU — secondary-material collection research prototype",
-        "description": "QOSYU is an SME secondary-material collection research prototype. Single routes use the 2GIS API; constrained multi-stop routing is evaluated in a separate test environment.",
+        "title": "Qosyu — Smart recyclables collection in Atyrau",
+        "description": "Recyclable pickup requests on a map, routes for recyclers and a chat to agree collections in Atyrau. Join the local project.",
         "privacy": "Privacy policy", "terms": "Terms of use", "home": "Back to home",
         "privacy_text": [
             "QOSYU processes email, organisation and account details, plus collection addresses, coordinates, material type, weight and request statuses. Passwords are stored as bcrypt hashes.",
@@ -49,8 +49,8 @@ COPY = {
         ],
     },
     "kk": {
-        "title": "QOSYU — қайталама шикізатты жинаудың зерттеу прототипі",
-        "description": "QOSYU — ШОБ-тан қайталама шикізат жинаудың зерттеу прототипі. Жеке бағыттар 2ГИС API арқылы құрылады, шектеулері бар көпнүктелі бағыттар бөлек сынақ ортасында тексеріледі.",
+        "title": "Qosyu — Атыраудағы қайталама шикізатты ақылды жинау",
+        "description": "Атыраудағы қайталама шикізатты алып кету өтінімдері картада, өңдеушілерге арналған бағыттар және келісуге арналған чат. Жергілікті жобаға қосыл.",
         "privacy": "Құпиялылық саясаты", "terms": "Пайдалану шарттары", "home": "Басты бетке",
         "privacy_text": [
             "QOSYU email, ұйым атауы мен тіркелгі деректерін, сондай-ақ жинау мекенжайларын, координаттарды, шикізат түрін, салмағын және өтінім мәртебесін өңдейді. Құпиясөздер bcrypt хэші түрінде сақталады.",
@@ -88,6 +88,10 @@ def metadata(lang: str, path: str = "/", title: str | None = None) -> str:
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="QOSYU" />
   <meta property="og:image" content="https://qosyu.com/static/brand/qosyu-wordmark.png" />
+  <meta property="og:image:width" content="2172" />
+  <meta property="og:image:height" content="724" />
+  <meta property="og:image:alt" content="QOSYU" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta property="og:url" content="{html.escape(url, quote=True)}" />
   <meta property="og:locale" content="{dict(ru='ru_RU', en='en_US', kk='kk_KZ')[lang]}" />
   <link rel="canonical" href="{html.escape(url, quote=True)}" />{alternates}'''
@@ -155,7 +159,7 @@ def legal(kind: str, lang: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 {metadata(lang, '/' + kind, title + ' — QOSYU')}
 <link rel="icon" type="image/png" href="/static/brand/qosyu-symbol.png" />
-<link rel="stylesheet" href="/static/css/app.css?v=20261121-ready" /></head><body class="legal-page">
+<link rel="stylesheet" href="/static/css/app.css?v=20261204-landing" /></head><body class="legal-page">
 <main class="section"><p><a href="/?lang={lang}">{content['home']}</a> · {languages}</p>
 <article class="card policy-text"><h1>{title}</h1>{paragraphs}
 {contact}</article>
@@ -204,7 +208,7 @@ def not_found_page(lang: str = "ru") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{html.escape(titles[lang])}</title>
 <link rel="icon" type="image/png" href="/static/brand/qosyu-symbol.png" />
-<link rel="stylesheet" href="/static/css/app.css?v=20261121-ready" /></head><body class="legal-page">
+<link rel="stylesheet" href="/static/css/app.css?v=20261204-landing" /></head><body class="legal-page">
 <main class="section"><article class="card policy-text">
 <h1>404 · {html.escape(headings[lang])}</h1>
 <p>{html.escape(bodies[lang])}</p>
