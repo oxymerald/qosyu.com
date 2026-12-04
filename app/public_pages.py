@@ -15,8 +15,14 @@ COPY = {
         "privacy_text": [
             "QOSYU обрабатывает email, название организации и данные учётной записи, а также адреса, координаты, массу, вид сырья и статусы заявок. Пароли хранятся как хэши bcrypt.",
             "Форма пилота доступна без регистрации. Название заведения, контакт и комментарий сохраняются в базе для рассмотрения заявки и обратной связи. Не отправляйте лишние персональные или конфиденциальные сведения.",
-            "При обращении к ИИ-помощнику текст запроса, история диалога и необходимые для ответа данные доступных пользователю заявок передаются внешнему AI-провайдеру Google через Gemini API. Пароли и ключи API в диалог не включаются. Не вводите конфиденциальные сведения в чат с ИИ.",
-            "Для карт, поиска адресов и дорожных маршрутов соответствующие координаты и адресные запросы могут передаваться 2ГИС, OpenStreetMap и OSRM. Фактический провайдер зависит от настроек и доступности сервиса.",
+            "Платформа взаимодействует со следующими сторонними сервисами и передаёт каждому только данные, нужные для его функции:",
+            [
+                "2ГИС — поиск адресов и расчёт дорожных маршрутов: передаются адресные запросы и координаты точек сбора и депо.",
+                "OpenStreetMap — отображение базовой карты: браузер загружает фрагменты карты с серверов OpenStreetMap, которые видят IP-адрес и просматриваемую область карты.",
+                "Google Gemini — ИИ-помощник по доступным заявкам: передаются текст запроса, история диалога и нужные для ответа данные заявок, доступных пользователю, через Gemini API. Пароли и ключи API в диалог не включаются. Не вводите конфиденциальные сведения в чат с ИИ.",
+                "Telegram — уведомления оператору о новых заявках на пилот и бизнес-заявках на вывоз: передаются идентификатор заявки, название заведения или компании, язык, тип сырья и масса. Контакты и комментарии не передаются — оператор смотрит их в админ-панели. Если пользователь сам привязал аккаунт к Telegram-боту QOSYU, через Telegram также проходят его сообщения боту и уведомления о его заявках.",
+                "OSRM — резервный расчёт маршрута, если 2ГИС недоступен: передаются координаты точек маршрута. Библиотека карт Leaflet загружается в браузер с CDN unpkg.com.",
+            ],
             "В браузере сохраняются выбранный язык и токен входа. Отдельный демо-режим использует вымышленные данные в памяти вкладки и не создаёт реальных заявок на вывоз.",
             "Для запроса об исправлении или удалении данных используйте опубликованный контакт оператора.",
         ],
@@ -35,8 +41,14 @@ COPY = {
         "privacy_text": [
             "QOSYU processes email, organisation and account details, plus collection addresses, coordinates, material type, weight and request statuses. Passwords are stored as bcrypt hashes.",
             "The pilot form requires no account. Establishment name, contact and comment are stored in the database to review your enquiry and respond. Do not submit unnecessary personal or confidential information.",
-            "When you use the AI assistant, your request text, conversation history and relevant data from requests you may access are sent to the external AI provider Google through the Gemini API. Passwords and API keys are excluded from the conversation. Do not enter confidential information in AI chat.",
-            "Coordinates and address searches may be sent to 2GIS, OpenStreetMap and OSRM for maps and road routes. The actual provider depends on configuration and availability.",
+            "The platform works with the following third-party services and sends each one only the data its function needs:",
+            [
+                "2GIS — address search and road route calculation: address queries and the coordinates of pickup points and the depot are sent.",
+                "OpenStreetMap — base map display: your browser loads map tiles from OpenStreetMap servers, which see your IP address and the map area being viewed.",
+                "Google Gemini — the AI assistant for requests you can access: your request text, conversation history and the data from those requests needed for an answer are sent through the Gemini API. Passwords and API keys are excluded from the conversation. Do not enter confidential information in AI chat.",
+                "Telegram — operator alerts about new pilot enquiries and business collection requests: the request ID, establishment or company name, language, material type and weight are sent. Contact details and comments are not sent; the operator reads them in the admin panel. If you link your account to the QOSYU Telegram bot yourself, your messages to the bot and notifications about your requests also pass through Telegram.",
+                "OSRM — fallback route calculation when 2GIS is unavailable: route point coordinates are sent. The Leaflet map library is loaded into your browser from the unpkg.com CDN.",
+            ],
             "Your browser stores your language preference and sign-in token. The separate demo uses fictional data in tab memory and does not create real collection requests.",
             "For data correction or deletion, use the published operator contact.",
         ],
@@ -55,8 +67,14 @@ COPY = {
         "privacy_text": [
             "QOSYU email, ұйым атауы мен тіркелгі деректерін, сондай-ақ жинау мекенжайларын, координаттарды, шикізат түрін, салмағын және өтінім мәртебесін өңдейді. Құпиясөздер bcrypt хэші түрінде сақталады.",
             "Пилотқа өтінім беру үшін тіркелу қажет емес. Мекеме атауы, байланыс дерегі және түсініктеме өтінімді қарау және кері байланыс үшін дерекқорда сақталады. Артық жеке немесе құпия мәліметтерді жібермеңіз.",
-            "ЖИ көмекшісіне жүгінгенде сұрау мәтіні, диалог тарихы және пайдаланушыға қолжетімді өтінімдердің жауапқа қажетті деректері Gemini API арқылы сыртқы AI-провайдер Google-ға беріледі. Құпиясөздер мен API кілттері диалогқа қосылмайды. ЖИ чатына құпия мәлімет енгізбеңіз.",
-            "Карталар мен жол бағыттарын құру үшін координаттар мен мекенжай сұраулары 2ГИС, OpenStreetMap және OSRM сервистеріне берілуі мүмкін. Қолданылатын сервис баптаулар мен қолжетімділікке байланысты.",
+            "Платформа келесі үшінші тарап сервистерімен жұмыс істейді және әрқайсысына тек оның қызметіне қажетті деректерді береді:",
+            [
+                "2ГИС — мекенжай іздеу және жол бағыттарын есептеу: мекенжай сұраулары мен жинау нүктелері және депо координаттары беріледі.",
+                "OpenStreetMap — негізгі картаны көрсету: браузер карта фрагменттерін OpenStreetMap серверлерінен жүктейді, олар IP-мекенжайды және қаралып жатқан карта аймағын көреді.",
+                "Google Gemini — қолжетімді өтінімдер бойынша ЖИ көмекшісі: сұрау мәтіні, диалог тарихы және пайдаланушыға қолжетімді өтінімдердің жауапқа қажетті деректері Gemini API арқылы беріледі. Құпиясөздер мен API кілттері диалогқа қосылмайды. ЖИ чатына құпия мәлімет енгізбеңіз.",
+                "Telegram — операторға пилотқа жаңа өтінімдер мен бизнестің алып кету өтінімдері туралы хабарламалар: өтінім идентификаторы, мекеме немесе компания атауы, тіл, шикізат түрі және салмағы беріледі. Байланыс деректері мен түсініктемелер берілмейді — оператор оларды әкімші панелінен көреді. Егер пайдаланушы аккаунтын QOSYU Telegram-ботына өзі байланыстырса, оның ботқа жіберген хабарламалары мен өтінімдері туралы хабарламалар да Telegram арқылы өтеді.",
+                "OSRM — 2ГИС қолжетімсіз болғанда бағытты резервтік есептеу: бағыт нүктелерінің координаттары беріледі. Leaflet карта кітапханасы браузерге unpkg.com CDN-інен жүктеледі.",
+            ],
             "Браузер таңдалған тілді және кіру токенін сақтайды. Бөлек демо-режим қойынды жадындағы ойдан шығарылған деректерді пайдаланады және нақты тасымалдау өтінімдерін жасамайды.",
             "Деректерді түзету немесе жою үшін оператордың жарияланған байланысын пайдаланыңыз.",
         ],
@@ -151,7 +169,11 @@ def legal(kind: str, lang: str) -> str:
     lang = locale(lang)
     content = COPY[lang]
     title = content[kind]
-    paragraphs = "".join(f"<p>{html.escape(p)}</p>" for p in content[f"{kind}_text"])
+    paragraphs = "".join(
+        "<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in p) + "</ul>"
+        if isinstance(p, list) else f"<p>{html.escape(p)}</p>"
+        for p in content[f"{kind}_text"]
+    )
     languages = " · ".join(f'<a href="/{kind}?lang={code}" lang="{code}">{code.upper()}</a>' for code in COPY)
     email = html.escape(str(settings.CONTACT_EMAIL), quote=True)
     contact = f'<p>Email: <a href="mailto:{email}">{email}</a></p>' if email else ""
@@ -159,7 +181,7 @@ def legal(kind: str, lang: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 {metadata(lang, '/' + kind, title + ' — QOSYU')}
 <link rel="icon" type="image/png" href="/static/brand/qosyu-symbol.png" />
-<link rel="stylesheet" href="/static/css/app.css?v=20261204-osm" /></head><body class="legal-page">
+<link rel="stylesheet" href="/static/css/app.css?v=20261204-privacy" /></head><body class="legal-page">
 <main class="section"><p><a href="/?lang={lang}">{content['home']}</a> · {languages}</p>
 <article class="card policy-text"><h1>{title}</h1>{paragraphs}
 {contact}</article>
@@ -208,7 +230,7 @@ def not_found_page(lang: str = "ru") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{html.escape(titles[lang])}</title>
 <link rel="icon" type="image/png" href="/static/brand/qosyu-symbol.png" />
-<link rel="stylesheet" href="/static/css/app.css?v=20261204-osm" /></head><body class="legal-page">
+<link rel="stylesheet" href="/static/css/app.css?v=20261204-privacy" /></head><body class="legal-page">
 <main class="section"><article class="card policy-text">
 <h1>404 · {html.escape(headings[lang])}</h1>
 <p>{html.escape(bodies[lang])}</p>

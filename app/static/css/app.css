@@ -316,6 +316,8 @@ a { color: var(--wine); text-decoration: none; }
 .form-error { color: var(--wine); font-size: 0.85rem; margin-top: 0.7rem; min-height: 1.1em; }
 .policy-text { color: var(--muted); font-size: 0.92rem; max-height: 55vh; overflow-y: auto; }
 .policy-text p { margin-bottom: 0.7rem; }
+.policy-text ul { margin: 0 0 0.7rem 1.2rem; }
+.policy-text li { margin-bottom: 0.45rem; }
 
 .toast-root { position: fixed; bottom: 20px; right: 20px; z-index: 2100; display: flex; flex-direction: column; gap: 0.5rem; }
 .toast {
