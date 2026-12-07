@@ -97,7 +97,7 @@ TLS проверяет сертификат и имя сервера. Публи
    - `BACKUP_DATABASE_URL` — тот же Session pooler URI, что `DATABASE_URL` в Render.
 3. **Actions → Database backup → Run workflow** и проверьте, что появился артефакт.
 
-Восстановление в пустую базу (нужны `age` и `pg_restore` 18):
+Восстановление в пустую базу (нужны `age` 1.4 или новее и `pg_restore` 18):
 
 ```bash
 age -d -i qosyu-backup-key.txt -o qosyu.dump qosyu-YYYYMMDD-HHMM.dump.age
