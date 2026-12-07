@@ -448,6 +448,7 @@ async function loadMapData(fitFilteredPoints = false) {
       });
       return;
     }
+    if (isPendingRecycler()) return;
     const [open, mine] = await Promise.all([
       api("/clustering/zones/open"),
       state.user.role === "recycler" ? api("/recycler/zones/my") : Promise.resolve([]),
@@ -515,6 +516,10 @@ async function loadMapData(fitFilteredPoints = false) {
 
 /* ================= Боковая панель кабинета ================= */
 
+function isPendingRecycler() {
+  return state.user?.role === "recycler" && !state.user.is_approved;
+}
+
 function renderCabinetSidebar() {
   if (!state.user) return;
   const userCard = document.getElementById("cabinetUserCard");
@@ -570,6 +575,8 @@ function renderCabinetSidebar() {
     document.getElementById("createReqBtn").addEventListener("click", createRequestFromMap);
     loadSmeSidebar();
     renderTelegramBlock();
+  } else if (isPendingRecycler()) {
+    box.innerHTML = `<div class="side-block"><p class="meta">${esc(t("cab.pendingApproval"))}</p></div>`;
   } else if (state.user.role === "recycler") {
     box.innerHTML = `
       <div class="side-block">
@@ -1634,11 +1641,22 @@ async function loadAdminUsers(search = "") {
             ${u.telegram_linked ? "✈️" : ""}
             <br /><span class="meta">${esc(u.email)} · ${esc((u.created_at || "").slice(0, 10))}</span>
             ${!u.is_active ? `<br /><span class="status-chip warn">${esc(t("admin.blocked"))}</span>` : ""}</span>
+          ${u.role === "recycler"
+            ? `<button class="btn btn-sm ${u.is_approved ? "btn-outline" : "btn-wine"}" data-approve="${u.id}" data-value="${u.is_approved ? "0" : "1"}">${esc(t(u.is_approved ? "admin.revoke" : "admin.approve"))}</button>`
+            : ""}
           ${u.role !== "admin"
             ? `<button class="btn btn-sm ${u.is_active ? "btn-outline" : "btn-wine"}" data-toggle="${u.id}" data-active="${u.is_active ? "0" : "1"}">${u.is_active ? esc(t("admin.block")) : esc(t("admin.unblock"))}</button>`
             : ""}
         </div>`)
       .join("");
+    box.querySelectorAll("[data-approve]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/admin/users/${btn.dataset.approve}`, "PATCH", { is_approved: btn.dataset.value === "1" });
+          loadAdminUsers(search);
+        } catch (err) { toast(err.message, "error"); }
+      })
+    );
     box.querySelectorAll("[data-toggle]").forEach((btn) =>
       btn.addEventListener("click", async () => {
         try {

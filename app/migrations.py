@@ -36,6 +36,10 @@ async def upgrade_schema(conn, schema: str):
     await conn.execute(
         text(f"ALTER TABLE IF EXISTS {identifier}.users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0")
     )
+    # Existing recyclers start unapproved too: self-registration was open until now.
+    await conn.execute(
+        text(f"ALTER TABLE IF EXISTS {identifier}.users ADD COLUMN IF NOT EXISTS is_approved BOOLEAN NOT NULL DEFAULT false")
+    )
     pilot = PilotApplication.__table__
     if pilot.schema != schema:
         pilot = pilot.to_metadata(MetaData(), schema=schema)

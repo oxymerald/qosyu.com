@@ -121,7 +121,7 @@ class ToolAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             try:
                 people = []
                 for role in [UserRole.SME, UserRole.SME, UserRole.RECYCLER, UserRole.RECYCLER]:
-                    user = User(email=f"ai-{uuid.uuid4().hex}@example.com", hashed_password="test-only-not-a-login", company_name="Test", role=role)
+                    user = User(email=f"ai-{uuid.uuid4().hex}@example.com", hashed_password="test-only-not-a-login", company_name="Test", role=role, is_approved=True)
                     db.add(user)
                     people.append(user)
                 await db.flush()

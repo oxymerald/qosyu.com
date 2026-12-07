@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import async_session_maker, get_db
-from dependencies import get_current_user
+from dependencies import get_current_user, is_pending_recycler
 from models import ChatMessage, User, UserRole
 from security import rate_limit
 from services import ws_tickets
@@ -48,6 +48,8 @@ async def _can_message(db: AsyncSession, sender: User, receiver: User) -> bool:
             .limit(1)
         )
         return existing is not None
+    if is_pending_recycler(sender) or is_pending_recycler(receiver):
+        return False
     return sender.role != receiver.role
 
 
@@ -257,11 +259,14 @@ async def get_chat_partners(
 ):
     """Пользователи противоположной роли, с которыми можно начать диалог."""
     target_role = UserRole.RECYCLER if current_user.role == UserRole.SME else UserRole.SME
-    result = await db.execute(
-        select(User)
-        .where(User.role == target_role, User.is_active == True, User.id != current_user.id)  # noqa: E712
-        .limit(100)
+    if is_pending_recycler(current_user):
+        return []
+    query = select(User).where(
+        User.role == target_role, User.is_active == True, User.id != current_user.id  # noqa: E712
     )
+    if target_role == UserRole.RECYCLER:
+        query = query.where(User.is_approved == True)  # noqa: E712
+    result = await db.execute(query.limit(100))
     return [
         {"user_id": u.id, "name": u.company_name or "Пользователь", "rating": u.rating_avg or 0}
         for u in result.scalars().all()

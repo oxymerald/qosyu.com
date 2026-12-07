@@ -2,7 +2,7 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from jose import JWTError, jwt
+import jwt
 from passlib.context import CryptContext
 
 from config import settings
@@ -58,7 +58,7 @@ def create_access_token(user_id: int, role: str, token_version: int = 0) -> tupl
 def decode_token(token: str) -> dict:
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         raise InvalidTokenError(str(exc)) from exc
     if payload.get("type") != "access" or not payload.get("sub"):
         raise InvalidTokenError("Неверный тип токена")

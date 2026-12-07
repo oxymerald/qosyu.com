@@ -7,6 +7,20 @@ import uuid
 import httpx
 
 
+async def approve(email):
+    """Stands in for the administrator's approval in the isolated database."""
+    from sqlalchemy import update
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from config import settings
+    from models import User
+
+    engine = create_async_engine(settings.DATABASE_URL)
+    async with engine.begin() as conn:
+        await conn.execute(update(User).where(User.email == email).values(is_approved=True))
+    await engine.dispose()
+
+
 @unittest.skipUnless(os.getenv("QOSYU_ISOLATED_TEST") == "1", "requires isolated test instance")
 class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_pickup_lifecycle_permissions_and_concurrent_zones(self):
@@ -18,6 +32,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 password = "LocalTest-2026!"
                 response = await client.post("/auth/register", json={"email": email, "password": password, "company_name": name, "role": role})
                 self.assertEqual(response.status_code, 201, response.text)
+                if role == "recycler":
+                    await approve(email)
                 response = await client.post("/auth/login", json={"email": email, "password": password})
                 self.assertEqual(response.status_code, 200, response.text)
                 headers.append({"Authorization": f"Bearer {response.json()['access_token']}"})

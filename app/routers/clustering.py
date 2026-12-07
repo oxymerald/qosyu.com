@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import settings
 from database import get_db
-from dependencies import get_current_user, require_roles
+from dependencies import require_roles
 from models import CollectionZone, RequestStatus, UserRole, WasteRequest, ZoneStatus
 from schemas import DEFAULT_PICKUP_WINDOW_MIN, CollectionZoneOut, GenerateZonesIn, minutes_to_clock
 from security import rate_limit
@@ -82,7 +82,7 @@ async def generate_zones(
 @router.get("/zones/open", response_model=list[CollectionZoneOut])
 async def list_open_zones(
     db: AsyncSession = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(require_roles(UserRole.RECYCLER, UserRole.ADMIN)),
 ):
     result = await db.execute(
         select(CollectionZone).where(CollectionZone.status == ZoneStatus.OPEN)

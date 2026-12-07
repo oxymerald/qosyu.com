@@ -74,6 +74,7 @@ class UserOut(BaseModel):
     email: str
     company_name: Optional[str] = None
     role: UserRole
+    is_approved: bool = False
     rating_avg: float = 0.0
     # Скрытое исходное поле — наружу отдаём только производный флаг ниже
     telegram_chat_id: Optional[int] = Field(default=None, exclude=True)

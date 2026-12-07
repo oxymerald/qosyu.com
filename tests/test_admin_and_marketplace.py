@@ -50,6 +50,7 @@ class AdminAndMarketplaceTests(unittest.IsolatedAsyncioTestCase):
                 hashed_password=get_password_hash("RecPass123"),
                 company_name="EcoRecycler",
                 role=UserRole.RECYCLER,
+                is_approved=True,
             )
             db.add_all([self.admin, self.sme, self.recycler])
             await db.commit()
@@ -87,6 +88,41 @@ class AdminAndMarketplaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["company_name"], "Bakery Atyrau")
         self.assertEqual(items[0]["contact"], "@bakery_kz")
+
+    async def test_recycler_needs_approval_before_seeing_pickup_data(self):
+        self.assertEqual(
+            (await self.client.get("/clustering/zones/open", headers=self.sme_hdr)).status_code, 403
+        )
+        created = await self.client.post("/auth/register", json={
+            "email": "new-rec@example.com", "password": "RecPass123",
+            "company_name": "Unknown", "role": "recycler", "is_approved": True,
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertFalse(created.json()["is_approved"])
+        uid = created.json()["id"]
+        hdr = {"Authorization": f"Bearer {create_access_token(uid, 'recycler')[0]}"}
+
+        for path in ("/clustering/zones/open", "/recycler/map-requests", "/recycler/zones/my"):
+            self.assertEqual((await self.client.get(path, headers=hdr)).status_code, 403, path)
+        self.assertEqual((await self.client.get("/chat/partners", headers=hdr)).json(), [])
+        ticket = await self.client.post("/chat/ws-ticket", headers=hdr, json={"receiver_id": self.sme.id})
+        self.assertEqual(ticket.status_code, 403)
+        partners = (await self.client.get("/chat/partners", headers=self.sme_hdr)).json()
+        self.assertEqual([p["user_id"] for p in partners], [self.recycler.id])
+
+        approved = await self.client.patch(
+            f"/admin/users/{uid}", headers=self.admin_hdr, json={"is_approved": True}
+        )
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.assertTrue(approved.json()["is_active"])
+        self.assertEqual((await self.client.get("/chat/partners", headers=hdr)).status_code, 200)
+        self.assertEqual(len((await self.client.get("/chat/partners", headers=hdr)).json()), 1)
+        self.assertEqual(
+            (await self.client.patch(
+                f"/admin/users/{self.sme.id}", headers=self.admin_hdr, json={"is_approved": True}
+            )).status_code,
+            409,
+        )
 
     async def test_admin_user_search_escapes_sql_wildcards(self):
         resp = await self.client.get("/admin/users?search=%25", headers=self.admin_hdr)

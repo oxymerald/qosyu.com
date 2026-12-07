@@ -85,7 +85,7 @@ class RoutingStatsApiTests(unittest.IsolatedAsyncioTestCase):
             admin = User(email="admin@example.com", hashed_password=get_password_hash("AdminPass1"),
                          company_name="Admin", role=UserRole.ADMIN)
             recycler = User(email="rec@example.com", hashed_password=get_password_hash("RecPass123"),
-                            company_name="Rec", role=UserRole.RECYCLER)
+                            company_name="Rec", role=UserRole.RECYCLER, is_approved=True)
             db.add_all([admin, recycler])
             db.add_all([
                 RoutingRun(outcome="model", scenario_id="production-a", n_requests=10, n_routes=2,

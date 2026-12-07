@@ -37,12 +37,18 @@ async def get_current_user(
     return user
 
 
+def is_pending_recycler(user: User) -> bool:
+    return user.role == UserRole.RECYCLER and not user.is_approved
+
+
 def require_roles(*roles: UserRole):
     """Зависимость: пускает только пользователей с одной из указанных ролей."""
 
     async def dependency(user: User = Depends(get_current_user)) -> User:
         if user.role not in roles:
             raise HTTPException(status_code=403, detail="Недостаточно прав")
+        if is_pending_recycler(user):
+            raise HTTPException(status_code=403, detail="Аккаунт переработчика ожидает проверки")
         return user
 
     return dependency

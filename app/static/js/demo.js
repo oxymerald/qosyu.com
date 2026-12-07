@@ -9,7 +9,7 @@ const QosyuDemo = (() => {
   const base = { lat: 47.1167, lon: 51.8833 };
   const user = role => ({ id: role === "sme" ? -101 : -102, role,
     company_name: t(role === "sme" ? "demo.businessName" : "demo.recyclerName"),
-    email: `${role}@demo.example`, is_active: true });
+    email: `${role}@demo.example`, is_active: true, is_approved: true });
 
   function seed() {
     if (requests) return;
