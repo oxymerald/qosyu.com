@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      AGE_VERSION: v1.4.0
+      AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
       BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
       BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
     steps:
@@ -34,7 +36,16 @@ jobs:
         if: steps.cfg.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq age > /dev/null
+          # age from the official release, pinned by checksum: Ubuntu's package is too
+          # old for the post-quantum keys (age1pq1…) that age-keygen 1.4 creates.
+          curl -fsSL -o age.tgz "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "${AGE_SHA256}  age.tgz" | sha256sum -c --quiet
+          tar -xzf age.tgz && export PATH="$PWD/age:$PATH"
+          # Check the recipient before dumping, so a bad key fails with a clear message.
+          if ! age -r "$BACKUP_AGE_RECIPIENT" -o /dev/null < /dev/null; then
+            echo "::error::BACKUP_AGE_RECIPIENT is not a valid age public key (run: age-keygen -y qosyu-backup-key.txt)"
+            exit 1
+          fi
           url="${BACKUP_DATABASE_URL/postgresql+asyncpg:/postgresql:}"
           case "$url" in *sslmode=*) ;; *\?*) url="$url&sslmode=require" ;; *) url="$url?sslmode=require" ;; esac
           stamp=$(date -u +%Y%m%d-%H%M)
