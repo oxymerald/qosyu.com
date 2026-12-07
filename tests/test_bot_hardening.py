@@ -77,5 +77,96 @@ class LoginEmailLimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(codes, [401] * 10 + [429])
 
 
+class ConsentChatAndClientIpTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import httpx
+        from sqlalchemy import text
+        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+        from sqlalchemy.pool import StaticPool
+
+        from config import settings
+        from database import get_db
+        from main import app
+        from models import User
+
+        self.engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
+        async with self.engine.begin() as conn:
+            await conn.execute(text(f"ATTACH DATABASE ':memory:' AS {settings.DATABASE_SCHEMA}"))
+            await conn.run_sync(User.__table__.create)
+
+        async def isolated_db():
+            async with AsyncSession(self.engine, expire_on_commit=False) as db:
+                yield db
+
+        self.app = app
+        app.dependency_overrides[get_db] = isolated_db
+        rate_limiter._local.clear()
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+        self.settings = settings
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        self.app.dependency_overrides.clear()
+        await self.engine.dispose()
+
+    async def _register(self, email, role="sme", **extra):
+        body = {"email": email, "password": "Password1", "company_name": "Cafe", "role": role, **extra}
+        return await self.client.post("/auth/register", json=body)
+
+    async def test_registration_requires_and_records_consent(self):
+        from sqlalchemy import select
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        from models import User
+
+        self.assertEqual((await self._register("a@example.com")).status_code, 422)
+        self.assertEqual((await self._register("a@example.com", consent=False)).status_code, 422)
+        self.assertEqual((await self._register("a@example.com", consent=True)).status_code, 201)
+        async with AsyncSession(self.engine) as db:
+            user = (await db.execute(select(User))).scalar_one()
+            self.assertIsNotNone(user.consent_at)
+
+    async def test_blocking_and_password_change_close_the_open_chat(self):
+        from auth import create_access_token
+        from services.chat_manager import manager
+
+        admin = await self._register("admin@example.com", consent=True)
+        user = await self._register("cafe@example.com", consent=True)
+        from sqlalchemy import update
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        from models import User, UserRole
+
+        async with AsyncSession(self.engine) as db:
+            await db.execute(update(User).where(User.id == admin.json()["id"]).values(role=UserRole.ADMIN))
+            await db.commit()
+        admin_hdr = {"Authorization": f"Bearer {create_access_token(admin.json()['id'], 'admin')[0]}"}
+        user_hdr = {"Authorization": f"Bearer {create_access_token(user.json()['id'], 'sme')[0]}"}
+        with patch.object(manager, "close_user", AsyncMock()) as close_user:
+            changed = await self.client.post("/auth/change-password", headers=user_hdr,
+                                             json={"current_password": "Password1", "new_password": "Password2"})
+            self.assertEqual(changed.status_code, 200, changed.text)
+            close_user.assert_awaited_once_with(user.json()["id"])
+            close_user.reset_mock()
+            blocked = await self.client.patch(f"/admin/users/{user.json()['id']}", headers=admin_hdr,
+                                              json={"is_active": False})
+            self.assertEqual(blocked.status_code, 200, blocked.text)
+            close_user.assert_awaited_once_with(user.json()["id"])
+
+    async def test_rate_limit_ip_comes_from_the_trusted_header_only_when_configured(self):
+        from starlette.requests import Request
+
+        from security import client_ip
+
+        scope = {"type": "http", "client": ("10.0.0.1", 1), "headers": [
+            (b"x-forwarded-for", b"6.6.6.6, 1.2.3.4"), (b"cf-connecting-ip", b"1.2.3.4")]}
+        with patch.object(self.settings, "TRUSTED_CLIENT_IP_HEADER", ""):
+            self.assertEqual(client_ip(Request(scope)), "10.0.0.1")
+        with patch.object(self.settings, "TRUSTED_CLIENT_IP_HEADER", "CF-Connecting-IP"):
+            self.assertEqual(client_ip(Request(scope)), "1.2.3.4")
+            scope["headers"] = scope["headers"][:1]
+            self.assertEqual(client_ip(Request(scope)), "10.0.0.1")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -42,7 +42,7 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
     async def test_guest_submission_is_committed_without_authentication(self):
         response = await self.client.post("/public/pilot", json={
             "company_name": "  Test cafe  ", "contact": "  test@example.com  ",
-            "comment": "Please discuss pickup windows.", "language": "en",
+            "comment": "Please discuss pickup windows.", "language": "en", "consent": True,
         })
         self.assertEqual(response.status_code, 201, response.text)
         self.assertEqual(response.json(), {"accepted": True})
@@ -51,6 +51,7 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(saved.company_name, "Test cafe")
             self.assertEqual(saved.contact, "test@example.com")
             self.assertEqual(saved.language, "en")
+            self.assertIsNotNone(saved.consent_at)
         # No public endpoint may expose the saved contacts.
         self.assertEqual((await self.client.get("/public/pilot")).status_code, 405)
 
@@ -60,14 +61,17 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
             {"company_name": "Cafe", "contact": "x"},
             {"company_name": "Cafe", "contact": "abc", "comment": "x" * 2001},
             {"company_name": "Cafe", "contact": "abc", "language": "xx"},
-            {"company_name": "Cafe", "contact": "abc", "unexpected": "value"},
+            {"company_name": "Cafe", "contact": "abc", "unexpected": "value", "consent": True},
+            {"company_name": "Cafe", "contact": "abc"},
+            {"company_name": "Cafe", "contact": "abc", "consent": False},
         ]:
+            rate_limiter._local.clear()  # more invalid cases than the hourly limit
             self.assertEqual((await self.client.post("/public/pilot", json=payload)).status_code, 422)
         async with AsyncSession(self.engine) as db:
             self.assertEqual((await db.execute(select(PilotApplication))).scalars().all(), [])
 
     async def test_intake_is_rate_limited(self):
-        payload = {"company_name": "Cafe", "contact": "test@example.com"}
+        payload = {"company_name": "Cafe", "contact": "test@example.com", "consent": True}
         for _ in range(5):
             self.assertEqual((await self.client.post("/public/pilot", json=payload)).status_code, 201)
         response = await self.client.post("/public/pilot", json=payload)
@@ -84,7 +88,7 @@ class PublicTests(unittest.IsolatedAsyncioTestCase):
 
         app.dependency_overrides[get_db] = unavailable_db
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://testserver") as client:
-            response = await client.post("/public/pilot", json={"company_name": "Cafe", "contact": "test@example.com"})
+            response = await client.post("/public/pilot", json={"company_name": "Cafe", "contact": "test@example.com", "consent": True})
         self.assertEqual(response.status_code, 500)
         self.assertNotIn("isolated database failure", response.text)
         self.alert.assert_not_awaited()  # no alert about an application that was not saved

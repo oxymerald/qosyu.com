@@ -30,7 +30,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             for role, name in [("sme", "Shop"), ("recycler", "Recycler A"), ("recycler", "Recycler B")]:
                 email = f"{role}-{len(headers)}-{suffix}@example.com"
                 password = "LocalTest-2026!"
-                response = await client.post("/auth/register", json={"email": email, "password": password, "company_name": name, "role": role})
+                response = await client.post("/auth/register", json={"email": email, "password": password, "company_name": name, "role": role, "consent": True})
                 self.assertEqual(response.status_code, 201, response.text)
                 if role == "recycler":
                     await approve(email)
@@ -49,6 +49,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(r["pickup_note"] == "Courtyard entrance <test>" for r in saved))
             self.assertEqual(len((await client.get("/requests/my", headers=sme)).json()), 3)
             self.assertEqual((await client.get("/requests/my", headers=other)).json(), [])
+            extra = await client.post("/requests/create", headers=sme, json={"waste_type": "plastic", "weight_kg": 4, "latitude": 47.1167, "longitude": 51.892})
+            self.assertEqual(extra.status_code, 201, extra.text)
+            extra_id = extra.json()["id"]
             # Two workers may run together, but a request must never appear in two zones.
             a, b = await asyncio.gather(*[client.post("/clustering/generate-zones", headers=h) for h in [recycler, other]])
             self.assertIn(200, [a.status_code, b.status_code])
@@ -78,20 +81,43 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             r = await client.get(url + "/route?start_lat=47.12&start_lon=51.9", headers=recycler)
             self.assertEqual(r.json()["start"], {"lat": 47.12, "lon": 51.9})
             self.assertEqual((await client.get(url + "/route", headers=sme)).status_code, 403)
-            self.assertEqual((await client.delete(f"/requests/{ids[0]}", headers=sme)).status_code, 409)
+            # A business may still cancel while the zone is open; the zone shrinks consistently.
+            before = (await client.get(url + "/route", headers=recycler)).json()
+            self.assertIn(extra_id, [s["request_id"] for s in before["stops"]])
+            self.assertEqual((await client.delete(f"/requests/{extra_id}", headers=sme)).status_code, 200)
+            after = await client.get(url + "/route", headers=recycler)
+            self.assertEqual(after.status_code, 200, after.text)
+            self.assertNotIn(extra_id, [s["request_id"] for s in after.json()["stops"]])
+            self.assertEqual(after.json()["total_weight_kg"], before["total_weight_kg"] - 4)
             a, b = await asyncio.gather(client.post(url + "/assign", headers=recycler), client.post(url + "/assign", headers=other))
             self.assertEqual(sorted([a.status_code, b.status_code]), [200, 409])
             winner, loser = (recycler, other) if a.status_code == 200 else (other, recycler)
+            self.assertEqual((await client.delete(f"/requests/{ids[0]}", headers=sme)).status_code, 409)
+            # Releasing returns the zone to everyone; only the holder may release it.
+            self.assertEqual((await client.post(url + "/release", headers=loser)).status_code, 404)
+            self.assertEqual((await client.post(url + "/release", headers=winner)).status_code, 200)
+            reqs = (await client.get("/requests/my", headers=sme)).json()
+            self.assertEqual({r["status"] for r in reqs if r["id"] in ids[:2]}, {"clustered"})
+            self.assertEqual((await client.post(url + "/assign", headers=winner)).status_code, 200)
             self.assertEqual((await client.get(url + "/route", headers=loser)).status_code, 403)
             self.assertEqual((await client.post(url + "/complete", headers=loser)).status_code, 404)
             mine = (await client.get("/recycler/zones/my", headers=winner)).json()
             self.assertIn(selected_zone, [z["id"] for z in mine])
-            self.assertEqual((await client.post(url + "/complete", headers=winner)).status_code, 200)
+            foreign = await client.post(url + "/complete", headers=winner, json={"weights": {"999999999": 5}})
+            self.assertEqual(foreign.status_code, 422, foreign.text)
+            done = await client.post(url + "/complete", headers=winner, json={"weights": {str(ids[0]): 12.5}})
+            self.assertEqual(done.status_code, 200, done.text)
             self.assertEqual((await client.post(url + "/complete", headers=winner)).status_code, 409)
             mine = (await client.get("/recycler/zones/my", headers=winner)).json()
             self.assertNotIn(selected_zone, [z["id"] for z in mine])
             reqs = (await client.get("/requests/my", headers=sme)).json()
             self.assertEqual({r["status"] for r in reqs if r["id"] in ids[:2]}, {"collected"})
+            self.assertEqual(next(r for r in reqs if r["id"] == ids[0])["actual_weight_kg"], 12.5)
+            # The business confirms the pickup; weighed mass replaces the declared one in ESG.
+            self.assertEqual((await client.post(f"/requests/{ids[0]}/confirm", headers=winner)).status_code, 403)
+            self.assertEqual((await client.post(f"/requests/{ids[0]}/confirm", headers=sme)).status_code, 200)
+            self.assertEqual((await client.post(f"/requests/{ids[0]}/confirm", headers=sme)).status_code, 409)
+            self.assertEqual((await client.get("/analytics/esg/sme", headers=sme)).json()["total_recycled_kg"], 22.5)
             self.assertEqual((await client.get("/ai/status")).json()["available"], False)
 
 

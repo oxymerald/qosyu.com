@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +30,7 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
         hashed_password=get_password_hash(user.password),
         company_name=user.company_name,
         role=user.role,
+        consent_at=datetime.now(timezone.utc),
     )
     db.add(db_user)
     await db.commit()
@@ -105,6 +108,10 @@ async def change_password(
     current_user.token_version = new_version
     db.add(current_user)
     await db.commit()
+    # Открытый чат держится на старой сессии: закрываем его.
+    from services.chat_manager import manager
+
+    await manager.close_user(user_id)
     token, expires_in = create_access_token(user_id, user_role, new_version)
     return {
         "message": "Пароль изменён",

@@ -44,6 +44,14 @@ async def upgrade_schema(conn, schema: str):
     if pilot.schema != schema:
         pilot = pilot.to_metadata(MetaData(), schema=schema)
     await conn.run_sync(pilot.create, checkfirst=True)
+    for table, column, sql_type in (
+        ("users", "consent_at", "TIMESTAMPTZ"),
+        ("pilot_applications", "consent_at", "TIMESTAMPTZ"),
+        ("waste_requests", "actual_weight_kg", "DOUBLE PRECISION"),
+    ):
+        await conn.execute(
+            text(f"ALTER TABLE IF EXISTS {identifier}.{table} ADD COLUMN IF NOT EXISTS {column} {sql_type}")
+        )
 
     # Hot-path indexes (safe on both fresh and pre-existing installations).
     await _ensure_index(

@@ -53,18 +53,27 @@ def cluster_requests(requests: list[WasteRequest], eps_km=2.0, min_samples=1):
     return list(clusters.values())
 
 
-def _zone(group, optimized_route: dict | None = None) -> CollectionZone:
+def _shape(group) -> dict:
     lat = sum(r.latitude for r in group) / len(group)
     lon = sum(r.longitude for r in group) / len(group)
-    return CollectionZone(
-        centroid_lat=lat,
-        centroid_lon=lon,
-        radius_km=max(haversine_km((lat, lon), (r.latitude, r.longitude)) for r in group),
-        total_weight_kg=sum(r.weight_kg for r in group),
-        request_ids=[r.id for r in group],
-        status=ZoneStatus.OPEN,
-        optimized_route=optimized_route,
-    )
+    return {
+        "centroid_lat": lat,
+        "centroid_lon": lon,
+        "radius_km": max(haversine_km((lat, lon), (r.latitude, r.longitude)) for r in group),
+        "total_weight_kg": sum(r.weight_kg for r in group),
+        "request_ids": [r.id for r in group],
+    }
+
+
+def _zone(group, optimized_route: dict | None = None) -> CollectionZone:
+    return CollectionZone(**_shape(group), status=ZoneStatus.OPEN, optimized_route=optimized_route)
+
+
+def refresh_zone_shape(zone: CollectionZone, group) -> None:
+    """A request left an open zone: new centre and weight; the stored route no longer applies."""
+    for key, value in _shape(group).items():
+        setattr(zone, key, value)
+    zone.optimized_route = None
 
 
 async def create_collection_zones(db: AsyncSession, requests: list[WasteRequest]):

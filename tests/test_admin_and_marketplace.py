@@ -74,6 +74,7 @@ class AdminAndMarketplaceTests(unittest.IsolatedAsyncioTestCase):
                 "contact": "@bakery_kz",
                 "comment": "20 kg cardboard weekly",
                 "language": "ru",
+                "consent": True,
             },
         )
         self.assertEqual(created.status_code, 201)
@@ -95,7 +96,7 @@ class AdminAndMarketplaceTests(unittest.IsolatedAsyncioTestCase):
         )
         created = await self.client.post("/auth/register", json={
             "email": "new-rec@example.com", "password": "RecPass123",
-            "company_name": "Unknown", "role": "recycler", "is_approved": True,
+            "company_name": "Unknown", "role": "recycler", "is_approved": True, "consent": True,
         })
         self.assertEqual(created.status_code, 201, created.text)
         self.assertFalse(created.json()["is_approved"])

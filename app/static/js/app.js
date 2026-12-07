@@ -312,6 +312,8 @@ function openRegisterModal() {
         <option value="sme">${esc(t("modal.roleSme"))}</option>
         <option value="recycler">${esc(t("modal.roleRecycler"))}</option>
       </select>
+      <label class="consent-check"><input type="checkbox" id="regConsent" required />
+        <span>${esc(t("consent.label"))} <a href="/privacy?lang=${getLang()}" target="_blank" rel="noopener">${esc(t("footer.privacy"))}</a></span></label>
       <p class="form-error" id="regError"></p>
       <button class="btn btn-wine" type="submit">${esc(t("modal.createAccount"))}</button>
     </form>
@@ -329,6 +331,7 @@ function openRegisterModal() {
         password,
         company_name: document.getElementById("regCompany").value.trim(),
         role: document.getElementById("regRole").value,
+        consent: document.getElementById("regConsent").checked,
       });
       const data = await api("/auth/login", "POST", { email, password });
       setSession(data.access_token, data.user);
@@ -860,6 +863,38 @@ async function createRequestFromMap() {
   finally { button.disabled = false; }
 }
 
+// Cancel while no recycler has taken the request; confirm once it was collected.
+function requestActions(r) {
+  if (r.status === "pending" || r.status === "clustered") {
+    return `<button class="btn btn-outline btn-sm" data-cancel="${esc(r.id)}">${esc(t("cab.cancel"))}</button>`;
+  }
+  if (r.status === "collected") {
+    return `<button class="btn btn-wine btn-sm" data-confirm="${esc(r.id)}">${esc(t("cab.confirmPickup"))}</button>`;
+  }
+  return "";
+}
+
+function actualWeight(r) {
+  return r.actual_weight_kg != null
+    ? ` (${esc(t("cab.actualWeight"))}: ${esc(r.actual_weight_kg)} ${esc(t("common.kg"))})` : "";
+}
+
+function bindRequestActions(box) {
+  box.querySelectorAll("[data-cancel], [data-confirm]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const cancelId = btn.dataset.cancel;
+      btn.disabled = true;
+      try {
+        if (cancelId) await api(`/requests/${cancelId}`, "DELETE");
+        else await api(`/requests/${btn.dataset.confirm}/confirm`, "POST");
+        toast(t(cancelId ? "toast.requestCancelled" : "toast.pickupConfirmed"), cancelId ? "info" : "success");
+        await Promise.all([loadSmeSidebar(), loadRequestsHistory(), loadMapData()]);
+      } catch (err) { toast(err.message, "error"); }
+      finally { btn.disabled = false; }
+    })
+  );
+}
+
 async function loadSmeSidebar() {
   try {
     const kg = esc(t("common.kg"));
@@ -867,10 +902,14 @@ async function loadSmeSidebar() {
     document.getElementById("sideRequestsList").innerHTML = reqs.length
       ? reqs.map((r) => `
           <div class="list-item">
-            <span>${esc(wasteLabel(r.waste_type))} · ${esc(r.weight_kg)} ${kg}${pickupDetails(r)}</span>
-            <span class="status-chip ${r.status === "collected" || r.status === "verified" ? "ok" : ""}">${esc(statusLabel(r.status))}</span>
+            <span>${esc(wasteLabel(r.waste_type))} · ${esc(r.weight_kg)} ${kg}${actualWeight(r)}${pickupDetails(r)}</span>
+            <span style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+              <span class="status-chip ${r.status === "collected" || r.status === "verified" ? "ok" : ""}">${esc(statusLabel(r.status))}</span>
+              ${requestActions(r)}
+            </span>
           </div>`).join("")
       : `<p class="meta">${esc(t("cab.noRequests"))}</p>`;
+    bindRequestActions(document.getElementById("sideRequestsList"));
     const eng = await api("/analytics/esg/sme");
     document.getElementById("sideEsg").innerHTML = `
       <div class="list-item"><span>${esc(t("cab.esg.recycled"))}</span><strong>${esc(eng.total_recycled_kg)} ${kg}</strong></div>
@@ -879,20 +918,41 @@ async function loadSmeSidebar() {
   } catch (err) { toast(err.message, "error"); }
 }
 
-function openCompleteZoneModal(zoneId, declaredWeight) {
+async function openCompleteZoneModal(zoneId, declaredWeight) {
+  // Weight per pickup point when the zone's requests can be listed; otherwise one total.
+  let points = [];
+  try {
+    const found = await api("/recycler/map-requests?status=assigned");
+    points = found.items.filter((p) => String(p.zone_id) === String(zoneId));
+  } catch (_) { points = []; }
+  const fields = points.length
+    ? `<p class="meta">${esc(t("modal.pointWeightsHint"))}</p>` + points.map((p) => `
+      <label for="pointWeight${esc(p.id)}">#${esc(p.id)} · ${esc(wasteLabel(p.waste_type))}${p.address ? ` · ${esc(p.address)}` : ""}</label>
+      <input class="field" id="pointWeight${esc(p.id)}" data-weight-for="${esc(p.id)}" type="number" min="0.1" max="50000" step="0.1" placeholder="${esc(p.weight_kg)}" />`).join("")
+    : `<label for="actualWeightInput">${esc(t("modal.actualWeightLabel"))}</label>
+      <input class="field" id="actualWeightInput" type="number" min="0.1" max="1000000" step="0.1" placeholder="${esc(declaredWeight)}" />
+      <p class="meta" style="margin-top:.4rem">${esc(t("modal.actualWeightHint"))}</p>`;
   openModal(`
     <h3>${esc(t("modal.completeZoneTitle"))} #${esc(zoneId)}</h3>
     <form id="completeZoneForm">
-      <label for="actualWeightInput">${esc(t("modal.actualWeightLabel"))}</label>
-      <input class="field" id="actualWeightInput" type="number" min="0.1" max="1000000" step="0.1" placeholder="${esc(declaredWeight)}" />
-      <p class="meta" style="margin-top:.4rem">${esc(t("modal.actualWeightHint"))}</p>
+      ${fields}
       <p class="form-error" id="completeZoneError"></p>
       <button class="btn btn-wine" type="submit">${esc(t("cab.complete"))}</button>
     </form>`);
   document.getElementById("completeZoneForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const raw = document.getElementById("actualWeightInput").value.trim();
-    const payload = raw ? { actual_weight_kg: parseFloat(raw) } : null;
+    let payload = null;
+    if (points.length) {
+      const weights = {};
+      e.currentTarget.querySelectorAll("[data-weight-for]").forEach((input) => {
+        const value = input.value.trim();
+        if (value) weights[input.dataset.weightFor] = parseFloat(value);
+      });
+      if (Object.keys(weights).length) payload = { weights };
+    } else {
+      const raw = document.getElementById("actualWeightInput").value.trim();
+      if (raw) payload = { actual_weight_kg: parseFloat(raw) };
+    }
     const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
     submitBtn.disabled = true;
     try {
@@ -971,11 +1031,26 @@ async function loadRecyclerSidebar() {
             <span style="display:flex;gap:.35rem">
               <button class="btn btn-outline btn-sm" data-route="${z.id}">${esc(t("cab.route"))}</button>
               <button class="btn btn-wine btn-sm" data-complete="${z.id}" data-weight="${esc(z.total_weight_kg)}">${esc(t("cab.complete"))}</button>
+              <button class="btn btn-outline btn-sm" data-release="${z.id}">${esc(t("cab.releaseZone"))}</button>
             </span>
           </div>`).join("")
       : `<p class="meta">${esc(t("cab.noMyZones"))}</p>`;
     myBox.querySelectorAll("[data-complete]").forEach((btn) =>
       btn.addEventListener("click", () => openCompleteZoneModal(btn.dataset.complete, btn.dataset.weight))
+    );
+    myBox.querySelectorAll("[data-release]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!window.confirm(t("cab.releaseConfirm"))) return;
+        btn.disabled = true;
+        try {
+          await api(`/recycler/zones/${btn.dataset.release}/release`, "POST");
+          toast(t("toast.zoneReleased"), "success");
+          clearRoute();
+          await loadRecyclerSidebar();
+          await loadMapData();
+        } catch (err) { toast(err.message, "error"); }
+        finally { btn.disabled = false; }
+      })
     );
     myBox.querySelectorAll("[data-route]").forEach((btn) =>
       btn.addEventListener("click", () => showZoneRoute(btn.dataset.route))
@@ -1109,11 +1184,11 @@ async function loadRequestsHistory() {
     box.innerHTML = reqs.length
       ? reqs.map((r) => `
           <div class="list-item">
-            <span><strong>${esc(wasteLabel(r.waste_type))}</strong> — ${esc(r.weight_kg)} ${kg}
+            <span><strong>${esc(wasteLabel(r.waste_type))}</strong> — ${esc(r.weight_kg)} ${kg}${actualWeight(r)}
               <br /><span class="meta">${esc((r.created_at || "").slice(0, 10))}</span>${pickupDetails(r)}</span>
             <span style="display:flex;gap:.5rem;align-items:center">
               <span class="status-chip ${r.status === "collected" || r.status === "verified" ? "ok" : ""}">${esc(statusLabel(r.status))}</span>
-              ${r.status === "pending" ? `<button class="btn btn-outline btn-sm" data-cancel="${r.id}">${esc(t("cab.cancel"))}</button>` : ""}
+              ${requestActions(r)}
             </span>
           </div>`).join("")
       : `<p class="meta">${esc(t("cab.noRequests"))}</p>`;
@@ -1123,19 +1198,7 @@ async function loadRequestsHistory() {
       <button class="btn btn-outline btn-sm" id="requestsNext" ${reqs.length < 50 ? "disabled" : ""}>${esc(t("common.next"))}</button></div>`);
     document.getElementById("requestsPrev").onclick = () => { state.requestOffset = Math.max(0, state.requestOffset - 50); loadRequestsHistory(); };
     document.getElementById("requestsNext").onclick = () => { state.requestOffset += 50; loadRequestsHistory(); };
-    box.querySelectorAll("[data-cancel]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        btn.disabled = true;
-        try {
-          await api(`/requests/${btn.dataset.cancel}`, "DELETE");
-          toast(t("toast.requestCancelled"));
-          await loadRequestsHistory();
-          await loadMapData();
-          if (state.user?.role === "sme") await loadSmeSidebar();
-        } catch (err) { toast(err.message, "error"); }
-        finally { btn.disabled = false; }
-      })
-    );
+    bindRequestActions(box);
   } catch (err) { box.innerHTML = `<p class="meta">${esc(err.message)}</p>`; }
 }
 

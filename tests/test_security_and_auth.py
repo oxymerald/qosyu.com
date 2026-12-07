@@ -56,6 +56,7 @@ class SecurityAndAuthTests(unittest.IsolatedAsyncioTestCase):
                 "password": "Password1",
                 "company_name": "Evil Corp",
                 "role": "admin",
+                "consent": True,
             },
         )
         self.assertEqual(resp.status_code, 422)
@@ -67,6 +68,7 @@ class SecurityAndAuthTests(unittest.IsolatedAsyncioTestCase):
                 "password": "Password1",
                 "company_name": "Test Cafe",
                 "role": "sme",
+                "consent": True,
             },
         )
         self.assertEqual(resp.status_code, 201, resp.text)
@@ -107,7 +109,7 @@ class SecurityAndAuthTests(unittest.IsolatedAsyncioTestCase):
         for role, email in [("sme", "s1@example.com"), ("sme", "s2@example.com"), ("recycler", "r1@example.com")]:
             reg = await self.client.post(
                 "/auth/register",
-                json={"email": email, "password": "Password1", "company_name": email, "role": role},
+                json={"email": email, "password": "Password1", "company_name": email, "role": role, "consent": True},
             )
             self.assertEqual(reg.status_code, 201, reg.text)
             ids[email] = reg.json()["id"]

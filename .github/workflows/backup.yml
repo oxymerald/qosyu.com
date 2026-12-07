@@ -1,0 +1,56 @@
+name: Database backup
+
+# Nightly encrypted dump of the production schema. The repository is public, so the
+# dump is encrypted with an age public key before it is stored as an artifact; only
+# the holder of the private key can read it. See DEPLOY.md, section 4.
+on:
+  schedule:
+    - cron: "30 21 * * *" # 02:30 in Atyrau (UTC+5)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    if: github.repository == 'oxymerald/qosyu.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+    steps:
+      - name: Check configuration
+        id: cfg
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_AGE_RECIPIENT" ]; then
+            echo "::warning::BACKUP_DATABASE_URL or BACKUP_AGE_RECIPIENT is not set; backup skipped."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dump and encrypt
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq age > /dev/null
+          url="${BACKUP_DATABASE_URL/postgresql+asyncpg:/postgresql:}"
+          case "$url" in *sslmode=*) ;; *\?*) url="$url&sslmode=require" ;; *) url="$url?sslmode=require" ;; esac
+          stamp=$(date -u +%Y%m%d-%H%M)
+          mkdir -p out
+          # pg_dump 18 reads older servers; the plain dump never touches the disk.
+          docker run --rm -e PGURL="$url" postgres:18 \
+            sh -c 'pg_dump "$PGURL" --schema=qosyu --format=custom --no-owner' \
+            | age -r "$BACKUP_AGE_RECIPIENT" -o "out/qosyu-$stamp.dump.age"
+          test "$(stat -c %s "out/qosyu-$stamp.dump.age")" -gt 1024
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+
+      - name: Store encrypted dump
+        if: steps.cfg.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: qosyu-db-${{ env.STAMP }}
+          path: out/*.dump.age
+          retention-days: 30
+          if-no-files-found: error

@@ -69,6 +69,11 @@ rate_limiter = RateLimiter()
 
 
 def client_ip(request: Request) -> str:
+    header = settings.TRUSTED_CLIENT_IP_HEADER.strip().lower()
+    if header:
+        value = request.headers.get(header, "").strip()
+        if value:
+            return value[:64]
     return request.client.host if request.client else "unknown"
 
 

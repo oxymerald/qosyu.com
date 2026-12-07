@@ -79,6 +79,35 @@ TLS проверяет сертификат и имя сервера. Публи
 нельзя без проверки восстановить поверх служебных схем Supabase. Нужны явное
 сопоставление таблиц со схемой `qosyu`, проверка внешних ключей и сверка числа строк.
 
+## 4. Резервные копии базы
+
+На Supabase Free автоматических копий, которые можно скачать, нет. Поэтому
+`.github/workflows/backup.yml` каждую ночь (02:30 по Атырау) делает `pg_dump` схемы
+`qosyu`, **шифрует** его ключом [age](https://github.com/FiloSottile/age) и сохраняет
+как артефакт GitHub Actions на 30 дней. Репозиторий публичный, поэтому без
+шифрования хранить дамп там нельзя.
+
+Настройка, один раз:
+
+1. Создайте пару ключей. Windows: `winget install FiloSottile.age`, затем
+   `age-keygen -o qosyu-backup-key.txt`. Файл с ключом — **секрет**: храните его в
+   менеджере паролей и на флешке, не в репозитории. Без него копию не открыть.
+2. В GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+   - `BACKUP_AGE_RECIPIENT` — строка `age1…` из файла ключа (публичная часть);
+   - `BACKUP_DATABASE_URL` — тот же Session pooler URI, что `DATABASE_URL` в Render.
+3. **Actions → Database backup → Run workflow** и проверьте, что появился артефакт.
+
+Восстановление в пустую базу (нужны `age` и `pg_restore` 18):
+
+```bash
+age -d -i qosyu-backup-key.txt -o qosyu.dump qosyu-YYYYMMDD-HHMM.dump.age
+pg_restore --no-owner --dbname "postgresql://…" qosyu.dump
+```
+
+GitHub отключает расписание, если в репозитории 60 дней не было коммитов; тогда
+включите workflow снова на вкладке Actions. Перед удалением или массовой правкой
+данных запускайте копию вручную.
+
 ## Ограничения бесплатной демонстрации
 
 Render Free засыпает после 15 минут без входящих запросов; пробуждение занимает

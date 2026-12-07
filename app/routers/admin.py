@@ -1,11 +1,12 @@
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config import settings
 from database import get_db
 from dependencies import require_roles
 from models import (
@@ -173,6 +174,10 @@ async def moderate_user(
     if data.is_active is not None:
         user.is_active = data.is_active
     await db.commit()
+    if not user.is_active or (user.role == UserRole.RECYCLER and not user.is_approved):
+        from services.chat_manager import manager
+
+        await manager.close_user(user.id)
     return {"id": user.id, "is_active": user.is_active, "is_approved": user.is_approved}
 
 
@@ -204,6 +209,19 @@ async def list_requests(
         }
         for r, company in result.all()
     ]
+
+
+@router.get("/client-ip", dependencies=[admin_only])
+async def client_ip_check(request: Request):
+    """Диагностика лимитов: какой адрес сервер считает вашим и откуда он взят."""
+    from security import client_ip
+
+    header = settings.TRUSTED_CLIENT_IP_HEADER.strip().lower()
+    return {
+        "client_ip": client_ip(request),
+        "source": "header" if header and request.headers.get(header) else "connection",
+        "header": header or None,
+    }
 
 
 @router.get("/routing-stats", dependencies=[admin_only])

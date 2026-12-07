@@ -45,6 +45,8 @@ class User(Base):
     # Only meaningful for recyclers: an administrator confirms them before they
     # can see other businesses' pickup data.
     is_approved = Column(Boolean, default=False, server_default="false", nullable=False)
+    # When the user accepted the privacy policy (site or Telegram registration).
+    consent_at = Column(DateTime(timezone=True), nullable=True)
     rating_avg = Column(Float, default=0.0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -56,6 +58,7 @@ class PilotApplication(Base):
     contact = Column(String(160), nullable=False)
     comment = Column(String(2000), nullable=False, default="")
     language = Column(String(2), nullable=False, default="ru")
+    consent_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class RoutingRun(Base):
@@ -104,7 +107,8 @@ class WasteRequest(Base):
     id = Column(Integer, primary_key=True)
     sme_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     waste_type = Column(Enum(WasteType), nullable=False)
-    weight_kg = Column(Float, nullable=False)
+    weight_kg = Column(Float, nullable=False)  # declared by the business
+    actual_weight_kg = Column(Float, nullable=True)  # weighed by the recycler at pickup
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
     address = Column(String(300), nullable=True)

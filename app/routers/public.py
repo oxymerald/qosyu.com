@@ -1,4 +1,5 @@
 """Public endpoints: pilot intake and the routing-model demo. No registration."""
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -19,6 +20,7 @@ class PilotIn(BaseModel):
     contact: str = Field(min_length=3, max_length=160)
     comment: str = Field(default="", max_length=2000)
     language: Literal["ru", "en", "kk"] = "ru"
+    consent: Literal[True]
 
     @field_validator("company_name", "contact")
     @classmethod
@@ -34,7 +36,9 @@ class PilotIn(BaseModel):
     dependencies=[Depends(rate_limit("pilot", limit=5, window_seconds=3600))],
 )
 async def submit_pilot(data: PilotIn, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
-    application = PilotApplication(**data.model_dump())
+    application = PilotApplication(
+        **data.model_dump(exclude={"consent"}), consent_at=datetime.now(timezone.utc)
+    )
     db.add(application)
     await db.flush()
     alert = telegram_notify.pilot_text(application)

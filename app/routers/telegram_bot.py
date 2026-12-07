@@ -120,6 +120,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "экологической логистики.\n\n"
         "Мы объединяем небольшие партии вторсырья от бизнеса в выгодные "
         "маршруты для переработчиков.\n\n"
+        "Регистрируясь, вы соглашаетесь с политикой конфиденциальности: "
+        "https://qosyu.com/privacy\n\n"
         "Как называется ваша компания (кафе, магазин, офис)?"
     )
     return REG_COMPANY
@@ -142,6 +144,7 @@ async def register_company(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     company_name=company,
                     role=UserRole.SME,
                     telegram_chat_id=chat_id,
+                    consent_at=func.now(),
                 )
             )
             await db.commit()
@@ -427,7 +430,8 @@ async def run_bot():
         application = setup_bot()
         await application.initialize()
         await application.start()
-        await application.updater.start_polling(drop_pending_updates=True)
+        # Сообщения, присланные, пока сервис спал, обрабатываются после пробуждения.
+        await application.updater.start_polling(drop_pending_updates=False)
         logger.info("Telegram-бот запущен")
         try:
             while True:
