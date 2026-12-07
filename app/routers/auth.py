@@ -74,7 +74,10 @@ async def login(data: LoginIn, db: AsyncSession = Depends(get_db)):
 async def auth_features():
     """Публичные флаги доступных интеграций кабинета (без раскрытия секретов)."""
     enabled = bool(settings.TELEGRAM_BOT_TOKEN.strip())
-    username = settings.TELEGRAM_BOT_USERNAME.strip().lstrip("@") or "QosyuBot"
+    from routers import telegram_bot
+
+    # The name Telegram reports for the running bot wins: a stale setting would break the link.
+    username = telegram_bot.running_username or settings.TELEGRAM_BOT_USERNAME.strip().lstrip("@") or "QosyuBot"
     return {
         "telegram_enabled": enabled,
         "telegram_bot": username if enabled else None,
@@ -91,7 +94,7 @@ async def me(current_user: User = Depends(get_current_user)):
     dependencies=[Depends(rate_limit("tg-link-code", limit=10, window_seconds=600))],
 )
 async def telegram_link_code(current_user: User = Depends(get_current_user)):
-    """Одноразовый код для привязки Telegram: отправьте боту /link <код>."""
+    """Одноразовый код для привязки Telegram: ссылка t.me/<бот>?start=<код> или кнопка «Привязать аккаунт» в боте."""
     from services.link_codes import CODE_TTL_SECONDS, issue
 
     code = await issue(current_user.id)

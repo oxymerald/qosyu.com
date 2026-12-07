@@ -815,12 +815,18 @@ async function renderTelegramBlock() {
   document.getElementById("tgLinkBtn").addEventListener("click", async () => {
     try {
       const { code } = await api("/auth/telegram-link-code", "POST");
+      // One tap: the bot receives "/start <code>" and links the account at once.
+      const deepLink = state.features.telegram_bot
+        ? `https://t.me/${encodeURIComponent(state.features.telegram_bot)}?start=${encodeURIComponent(code)}`
+        : "";
       openModal(`
         <h3>${esc(t("modal.tgTitle"))}</h3>
         <div class="policy-text">
+          ${deepLink ? `<p><a class="btn btn-wine" href="${esc(deepLink)}" target="_blank" rel="noopener">${esc(t("modal.tgOpen"))}</a></p>
+          <p class="meta">${esc(t("modal.tgManual"))}</p>` : ""}
           <p>${esc(t("modal.tgStep1"))} <strong>${esc(botHandle)}</strong></p>
           <p>${esc(t("modal.tgStep2"))}</p>
-          <div class="tg-code">/link ${esc(code)}</div>
+          <div class="tg-code">${esc(code)}</div>
           <p class="meta">${esc(t("modal.tgCodeHint"))}</p>
         </div>`);
     } catch (err) { toast(err.message, "error"); }
