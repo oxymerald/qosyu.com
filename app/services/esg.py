@@ -17,14 +17,20 @@ def calculate_co2_saved(cardboard_kg: float) -> float:
     return float(equivalent.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
+def effective_weight():
+    """Weighed mass when the recycler entered it, otherwise the declared mass."""
+    return func.coalesce(WasteRequest.actual_weight_kg, WasteRequest.weight_kg)
+
+
 def collected_weights_query():
-    cardboard = case((WasteRequest.waste_type == WasteType.CARDBOARD, WasteRequest.weight_kg), else_=0)
-    return select(func.coalesce(func.sum(WasteRequest.weight_kg), 0), func.coalesce(func.sum(cardboard), 0))
+    weight = effective_weight()
+    cardboard = case((WasteRequest.waste_type == WasteType.CARDBOARD, weight), else_=0)
+    return select(func.coalesce(func.sum(weight), 0), func.coalesce(func.sum(cardboard), 0))
 
 
 async def zone_cardboard_weights(db, zone_ids):
     query = (
-        select(CollectionZone.id, func.sum(WasteRequest.weight_kg))
+        select(CollectionZone.id, func.sum(effective_weight()))
         .join(WasteRequest, zone_has_request())
         .where(CollectionZone.id.in_(zone_ids), WasteRequest.waste_type == WasteType.CARDBOARD)
         .group_by(CollectionZone.id)

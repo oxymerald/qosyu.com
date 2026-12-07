@@ -119,7 +119,7 @@ class PilotAlertEndpointTests(unittest.IsolatedAsyncioTestCase):
         app.dependency_overrides[get_db] = isolated_db
         rate_limiter._local.clear()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
-        self.payload = {"company_name": "Test cafe", "contact": "test@example.com", "comment": "hi"}
+        self.payload = {"company_name": "Test cafe", "contact": "test@example.com", "comment": "hi", "consent": True}
 
     async def asyncTearDown(self):
         await self.client.aclose()

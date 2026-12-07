@@ -23,6 +23,8 @@ class UserCreate(BaseModel):
     company_name: str = Field(..., min_length=2, max_length=120)
     # Роль admin намеренно недоступна при самостоятельной регистрации
     role: Literal[UserRole.SME, UserRole.RECYCLER] = UserRole.SME
+    # Согласие на обработку персональных данных (политика конфиденциальности).
+    consent: Literal[True]
 
     @field_validator("email")
     @classmethod
@@ -74,6 +76,7 @@ class UserOut(BaseModel):
     email: str
     company_name: Optional[str] = None
     role: UserRole
+    is_approved: bool = False
     rating_avg: float = 0.0
     # Скрытое исходное поле — наружу отдаём только производный флаг ниже
     telegram_chat_id: Optional[int] = Field(default=None, exclude=True)
@@ -153,6 +156,7 @@ class WasteRequestOut(BaseModel):
     sme_id: int
     waste_type: WasteType
     weight_kg: float
+    actual_weight_kg: Optional[float] = None
     latitude: float
     longitude: float
     address: Optional[str] = None
@@ -233,3 +237,16 @@ class GenerateZonesIn(BaseModel):
 
 class ZoneComplete(BaseModel):
     actual_weight_kg: Optional[float] = Field(None, gt=0, le=1_000_000)
+    # Weighed mass per request id; requests left out keep their declared weight.
+    weights: Optional[dict[int, float]] = None
+
+    @field_validator("weights")
+    @classmethod
+    def check_weights(cls, value):
+        if value is None:
+            return None
+        if len(value) > 50:
+            raise ValueError("Не более 50 точек за раз")
+        if any(not (0 < kg <= 50_000) for kg in value.values()):
+            raise ValueError("Вес точки должен быть от 0 до 50000 кг")
+        return value

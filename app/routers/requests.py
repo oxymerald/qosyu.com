@@ -4,10 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from dependencies import get_current_user, require_roles
-from models import RequestStatus, User, UserRole, WasteRequest
+from models import CollectionZone, RequestStatus, User, UserRole, WasteRequest, ZoneStatus
 from schemas import WasteRequestCreate, WasteRequestOut
 from security import rate_limit
 from services import telegram_notify
+from services.geo import refresh_zone_shape
 
 router = APIRouter()
 
@@ -63,22 +64,75 @@ async def my_requests(
     return result.scalars().all()
 
 
+async def _open_zone_containing(db: AsyncSession, request_id: int) -> CollectionZone | None:
+    zones = (
+        await db.execute(
+            select(CollectionZone)
+            .where(CollectionZone.status == ZoneStatus.OPEN)
+            .order_by(CollectionZone.id)
+            .with_for_update()
+        )
+    ).scalars().all()
+    return next((z for z in zones if request_id in (z.request_ids or [])), None)
+
+
 @router.delete("/{request_id}", status_code=200)
 async def cancel_request(
     request_id: int,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(
-        select(WasteRequest).where(WasteRequest.id == request_id).with_for_update()
-    )
-    req = result.scalar_one_or_none()
+    """Отмена, пока заявку не взял переработчик: в ожидании или в ещё открытой зоне."""
+    req = await db.get(WasteRequest, request_id)
     if not req or req.sme_id != current_user.id:
         raise HTTPException(status_code=404, detail="Заявка не найдена")
-    if req.status != RequestStatus.PENDING:
+    # Порядок блокировок «зона, затем заявка» тот же, что при назначении зоны.
+    zone = await _open_zone_containing(db, request_id) if req.status == RequestStatus.CLUSTERED else None
+    req = (
+        await db.execute(
+            select(WasteRequest)
+            .where(WasteRequest.id == request_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if req is None:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    if req.status == RequestStatus.CLUSTERED and zone is not None:
+        remaining_ids = [rid for rid in zone.request_ids if rid != request_id]
+        remaining = (
+            await db.execute(select(WasteRequest).where(WasteRequest.id.in_(remaining_ids)))
+        ).scalars().all() if remaining_ids else []
+        by_id = {r.id: r for r in remaining}
+        group = [by_id[rid] for rid in remaining_ids if rid in by_id]
+        if group:
+            refresh_zone_shape(zone, group)
+        else:
+            await db.delete(zone)
+    elif req.status != RequestStatus.PENDING:
         raise HTTPException(
-            status_code=409, detail="Можно отменить только заявку в статусе ожидания"
+            status_code=409,
+            detail="Заявку уже взял переработчик. Договоритесь об отмене с ним в чате.",
         )
     await db.delete(req)
     await db.commit()
     return {"message": "Заявка отменена"}
+
+
+@router.post("/{request_id}/confirm")
+async def confirm_pickup(
+    request_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.SME)),
+):
+    """Бизнес подтверждает, что вторсырьё действительно забрали."""
+    req = (
+        await db.execute(select(WasteRequest).where(WasteRequest.id == request_id).with_for_update())
+    ).scalar_one_or_none()
+    if not req or req.sme_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    if req.status != RequestStatus.COLLECTED:
+        raise HTTPException(status_code=409, detail="Подтвердить можно только вывезенную заявку")
+    req.status = RequestStatus.VERIFIED
+    await db.commit()
+    return {"id": req.id, "status": req.status.value}

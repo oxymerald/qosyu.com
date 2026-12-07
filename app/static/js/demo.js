@@ -9,7 +9,7 @@ const QosyuDemo = (() => {
   const base = { lat: 47.1167, lon: 51.8833 };
   const user = role => ({ id: role === "sme" ? -101 : -102, role,
     company_name: t(role === "sme" ? "demo.businessName" : "demo.recyclerName"),
-    email: `${role}@demo.example`, is_active: true });
+    email: `${role}@demo.example`, is_active: true, is_approved: true });
 
   function seed() {
     if (requests) return;
@@ -85,10 +85,11 @@ const QosyuDemo = (() => {
         return { items: structuredClone(items), truncated: false };
       }
       if(path==="/analytics/esg/sme") {
-        const collected = requests.filter(request => request.status === "collected");
-        const total = collected.reduce((kg, request) => kg + request.weight_kg, 0);
+        const collected = requests.filter(request => ["collected","verified"].includes(request.status));
+        const kgOf = request => request.actual_weight_kg ?? request.weight_kg;
+        const total = collected.reduce((kg, request) => kg + kgOf(request), 0);
         const cardboard = collected.filter(request => request.waste_type === "cardboard")
-          .reduce((kg, request) => kg + request.weight_kg, 0);
+          .reduce((kg, request) => kg + kgOf(request), 0);
         const cents = cardboard * CARDBOARD_CO2E_PER_KG * 100;
         const co2 = Math.round(cents + Number.EPSILON * cents) / 100;
         return {total_recycled_kg:total, co2_saved_kg:co2,
@@ -109,9 +110,23 @@ const QosyuDemo = (() => {
       requests.unshift(r);return structuredClone(r);
     }
     if(method==="DELETE"&&path.startsWith("/requests/")&&role==="sme") {
+      // Like the server: pending, or clustered in a zone no recycler has taken yet.
       const id=Number(path.split("/").pop()), r=requests.find(r=>r.id===id);
-      if(!r||r.status!=="pending") throw new Error(t("demo.unavailable"));
+      const zone=r&&zones.find(z=>z.status==="open"&&z.request_ids.includes(id));
+      if(!r||!(r.status==="pending"||(r.status==="clustered"&&zone))) throw new Error(t("demo.unavailable"));
+      if(zone) {
+        zone.request_ids=zone.request_ids.filter(rid=>rid!==id);
+        zone.request_count=zone.request_ids.length;
+        zone.total_weight_kg-=r.weight_kg;
+        if(!zone.request_ids.length) zones=zones.filter(z=>z!==zone);
+      }
       requests=requests.filter(r=>r.id!==id);return null;
+    }
+    const confirm=path.match(/^\/requests\/(\d+)\/confirm$/);
+    if(method==="POST"&&confirm&&role==="sme") {
+      const r=requests.find(r=>r.id===Number(confirm[1]));
+      if(!r||r.status!=="collected") throw new Error(t("demo.unavailable"));
+      r.status="verified";return {id:r.id,status:r.status};
     }
     if(path==="/clustering/settings"&&role==="recycler") {
       return {routing_model:"dbscan",capacity_kg:400,vehicles:null,max_stops:15,default_pickup_window:["09:00","18:00"]};
@@ -127,16 +142,25 @@ const QosyuDemo = (() => {
       }
       return {message:`${t("demo.zoneCount")}: ${pending.length?1:0}`,zones_created:pending.length?1:0};
     }
-    const change=path.match(/^\/recycler\/zones\/(\d+)\/(assign|complete)$/);
+    const change=path.match(/^\/recycler\/zones\/(\d+)\/(assign|complete|release)$/);
     if(method==="POST"&&change&&role==="recycler") {
-      const zone=zones.find(z=>z.id===Number(change[1]));
-      if(!zone||(change[2]==="assign"?zone.status!=="open":zone.status!=="assigned")) throw new Error(t("demo.unavailable"));
-      zone.status=change[2]==="assign"?"assigned":"completed";zone.recycler_id=-102;
-      if(change[2]==="complete") {
-        zone.actual_weight_kg = body?.actual_weight_kg ?? null;
+      const zone=zones.find(z=>z.id===Number(change[1])), action=change[2];
+      if(!zone||(action==="assign"?zone.status!=="open":zone.status!=="assigned")) throw new Error(t("demo.unavailable"));
+      const pickups=requests.filter(r=>zone.request_ids.includes(r.id));
+      if(action==="release") {
+        zone.status="open";zone.recycler_id=null;
+        pickups.forEach(r=>r.status="clustered");
+        return {message:"OK"};
+      }
+      zone.status=action==="assign"?"assigned":"completed";zone.recycler_id=-102;
+      if(action==="complete") {
+        const weights=body?.weights||{};
+        pickups.forEach(r=>{ if(weights[r.id]!=null) r.actual_weight_kg=Number(weights[r.id]); });
+        const allWeighed=pickups.length&&pickups.every(r=>weights[r.id]!=null);
+        zone.actual_weight_kg = body?.actual_weight_kg ?? (allWeighed ? pickups.reduce((kg,r)=>kg+r.actual_weight_kg,0) : null);
         zone.completed_at = new Date().toISOString();
       }
-      requests.filter(r=>zone.request_ids.includes(r.id)).forEach(r=>r.status=change[2]==="assign"?"assigned":"collected");
+      pickups.forEach(r=>r.status=action==="assign"?"assigned":"collected");
       return {message:"OK"};
     }
     // Fail closed: an unknown sandbox action must never reach the real API.

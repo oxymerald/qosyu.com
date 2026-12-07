@@ -46,12 +46,33 @@ test("unknown, privileged and AI actions fail closed without a network fallback"
   assert.equal(api.user("sme").id<0,true);
 });
 
-test("cancellation cannot remove a clustered request",async()=>{
-  const {api}=sandbox();
-  await assert.rejects(api.request("/requests/1","DELETE"));
+test("cancellation works until a recycler takes the zone",async()=>{
+  const {context,api}=sandbox();
   const request=await api.request("/requests/create","POST",{weight_kg:10,latitude:47.12,longitude:51.89});
   await api.request(`/requests/${request.id}`,"DELETE");
-  assert.equal((await api.request("/requests/my")).length,6);
+  await api.request("/requests/1","DELETE");
+  assert.equal((await api.request("/requests/my")).length,5);
+  context.state.demo="recycler";
+  const [zone]=await api.request("/clustering/zones/open");
+  assert.equal(zone.request_count,5);assert.equal(zone.total_weight_kg,75);
+  await api.request("/recycler/zones/1/assign","POST");
+  context.state.demo="sme";
+  await assert.rejects(api.request("/requests/2","DELETE"));
+});
+
+test("release, per-point weights and business confirmation",async()=>{
+  const {context,api}=sandbox("recycler");
+  await api.request("/recycler/zones/1/assign","POST");
+  await api.request("/recycler/zones/1/release","POST");
+  assert.equal((await api.request("/clustering/zones/open")).length,1);
+  await api.request("/recycler/zones/1/assign","POST");
+  await api.request("/recycler/zones/1/complete","POST",{weights:{1:20}});
+  assert.equal((await api.request("/recycler/zones/completed"))[0].actual_weight_kg,null);
+  context.state.demo="sme";
+  await api.request("/requests/1/confirm","POST");
+  await assert.rejects(api.request("/requests/1/confirm","POST"));
+  assert.equal((await api.request("/requests/my")).find(r=>r.id===1).status,"verified");
+  assert.equal((await api.request("/analytics/esg/sme")).total_recycled_kg,95);
 });
 
 test("2GIS stop link uses longitude first and rejects bad coordinates",()=>{

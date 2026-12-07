@@ -1,11 +1,12 @@
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config import settings
 from database import get_db
 from dependencies import require_roles
 from models import (
@@ -138,6 +139,7 @@ async def list_users(
             "company_name": u.company_name,
             "role": u.role.value,
             "is_active": u.is_active,
+            "is_approved": u.is_approved,
             "telegram_linked": u.telegram_chat_id is not None,
             "rating_avg": u.rating_avg or 0,
             "created_at": u.created_at.isoformat() if u.created_at else None,
@@ -147,7 +149,8 @@ async def list_users(
 
 
 class UserModeration(BaseModel):
-    is_active: bool
+    is_active: bool | None = None
+    is_approved: bool | None = None
 
 
 @router.patch("/users/{user_id}")
@@ -164,9 +167,18 @@ async def moderate_user(
         raise HTTPException(status_code=409, detail="Нельзя заблокировать самого себя")
     if user.role == UserRole.ADMIN:
         raise HTTPException(status_code=409, detail="Нельзя блокировать администраторов")
-    user.is_active = data.is_active
+    if data.is_approved is not None:
+        if user.role != UserRole.RECYCLER:
+            raise HTTPException(status_code=409, detail="Одобрение нужно только переработчикам")
+        user.is_approved = data.is_approved
+    if data.is_active is not None:
+        user.is_active = data.is_active
     await db.commit()
-    return {"id": user.id, "is_active": user.is_active}
+    if not user.is_active or (user.role == UserRole.RECYCLER and not user.is_approved):
+        from services.chat_manager import manager
+
+        await manager.close_user(user.id)
+    return {"id": user.id, "is_active": user.is_active, "is_approved": user.is_approved}
 
 
 @router.get("/requests", dependencies=[admin_only])
@@ -197,6 +209,19 @@ async def list_requests(
         }
         for r, company in result.all()
     ]
+
+
+@router.get("/client-ip", dependencies=[admin_only])
+async def client_ip_check(request: Request):
+    """Диагностика лимитов: какой адрес сервер считает вашим и откуда он взят."""
+    from security import client_ip
+
+    header = settings.TRUSTED_CLIENT_IP_HEADER.strip().lower()
+    return {
+        "client_ip": client_ip(request),
+        "source": "header" if header and request.headers.get(header) else "connection",
+        "header": header or None,
+    }
 
 
 @router.get("/routing-stats", dependencies=[admin_only])

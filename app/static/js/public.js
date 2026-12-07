@@ -82,6 +82,7 @@ function openPilotModal() {
     <label for="pilotComment">${esc(t("pilot.comment"))}</label>
     <textarea class="field" id="pilotComment" name="comment" maxlength="2000" rows="3"></textarea>
     <p class="meta">${esc(t("pilot.privacy"))} <a href="/privacy?lang=${getLang()}" target="_blank" rel="noopener">${esc(t("footer.privacy"))}</a></p>
+    <label class="consent-check"><input type="checkbox" id="pilotConsent" required /><span>${esc(t("consent.label"))}</span></label>
     <p class="form-error" id="pilotError" role="alert"></p>
     <button class="btn btn-wine" type="submit">${esc(t("pilot.send"))}</button></form>`);
   document.getElementById("pilotForm").addEventListener("submit",async e=>{
@@ -90,7 +91,8 @@ function openPilotModal() {
     button.disabled=true;error.textContent="";
     try {
       await api("/public/pilot","POST",{company_name:document.getElementById("pilotCompany").value.trim(),
-        contact:document.getElementById("pilotContact").value.trim(),comment:document.getElementById("pilotComment").value.trim(),language:getLang()});
+        contact:document.getElementById("pilotContact").value.trim(),comment:document.getElementById("pilotComment").value.trim(),language:getLang(),
+        consent:document.getElementById("pilotConsent").checked});
       openModal(`<h3>${esc(t("pilot.title"))}</h3><p role="status">${esc(t("pilot.success"))}</p>`);
     } catch(err) {
       error.textContent=err.status===429?t("pilot.rateLimit"):t("pilot.error");

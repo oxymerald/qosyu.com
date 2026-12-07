@@ -31,6 +31,9 @@ services:
           type: keyvalue
           name: qosyu-cache
           property: connectionString
+      # Real client IP for rate limits; Render sits behind Cloudflare.
+      - key: TRUSTED_CLIENT_IP_HEADER
+        value: cf-connecting-ip
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD

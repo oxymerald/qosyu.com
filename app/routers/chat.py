@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import async_session_maker, get_db
-from dependencies import get_current_user
+from dependencies import get_current_user, is_pending_recycler
 from models import ChatMessage, User, UserRole
 from security import rate_limit
 from services import ws_tickets
@@ -48,6 +48,8 @@ async def _can_message(db: AsyncSession, sender: User, receiver: User) -> bool:
             .limit(1)
         )
         return existing is not None
+    if is_pending_recycler(sender) or is_pending_recycler(receiver):
+        return False
     return sender.role != receiver.role
 
 
@@ -107,6 +109,7 @@ async def websocket_chat(
         )
         await db.commit()
 
+    token_version = user.token_version or 0
     sent_times: list[float] = []
     try:
         while True:
@@ -131,6 +134,18 @@ async def websocket_chat(
             sent_times.append(now)
 
             async with async_session_maker() as db:
+                # Права проверяются на каждое сообщение: блокировка, отзыв одобрения
+                # или смена пароля действуют сразу, а не после переподключения.
+                sender = await db.get(User, user.id)
+                partner = await db.get(User, receiver_id)
+                if (
+                    sender is None or not sender.is_active
+                    or (sender.token_version or 0) != token_version
+                    or partner is None or not partner.is_active
+                    or not await _can_message(db, sender, partner)
+                ):
+                    await websocket.close(code=1008)
+                    break
                 new_msg = ChatMessage(
                     from_user_id=user.id, to_user_id=receiver_id, message=text, is_read=False
                 )
@@ -148,7 +163,9 @@ async def websocket_chat(
             }
             await manager.send_message(receiver_id, payload)
             await websocket.send_json({**payload, "own": True})
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
+        pass  # клиент ушёл или сокет закрыт сервером
+    finally:
         manager.disconnect(user.id, websocket)
 
 
@@ -257,11 +274,14 @@ async def get_chat_partners(
 ):
     """Пользователи противоположной роли, с которыми можно начать диалог."""
     target_role = UserRole.RECYCLER if current_user.role == UserRole.SME else UserRole.SME
-    result = await db.execute(
-        select(User)
-        .where(User.role == target_role, User.is_active == True, User.id != current_user.id)  # noqa: E712
-        .limit(100)
+    if is_pending_recycler(current_user):
+        return []
+    query = select(User).where(
+        User.role == target_role, User.is_active == True, User.id != current_user.id  # noqa: E712
     )
+    if target_role == UserRole.RECYCLER:
+        query = query.where(User.is_approved == True)  # noqa: E712
+    result = await db.execute(query.limit(100))
     return [
         {"user_id": u.id, "name": u.company_name or "Пользователь", "rating": u.rating_avg or 0}
         for u in result.scalars().all()

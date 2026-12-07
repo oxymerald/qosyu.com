@@ -34,6 +34,8 @@ from telegram.ext import (
 from auth import get_password_hash
 from config import settings
 from database import async_session_maker
+from security import rate_limiter
+from services import telegram_notify
 from models import RequestStatus, User, UserRole, WasteRequest, WasteType
 from services.esg import CO2E_FORMULA_RU, calculate_co2_saved, collected_weights_query
 
@@ -78,16 +80,33 @@ def waste_type_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows)
 
 
-async def get_bot_user(chat_id: int) -> User | None:
+BLOCKED_TEXT = "⛔ Аккаунт заблокирован. Свяжитесь с оператором QOSYU."
+# Попыток /link с одного чата за 10 минут.
+LINK_ATTEMPTS = 5
+# Заявок из бота на один аккаунт за час (как у веб-формы).
+BOT_REQUESTS_PER_HOUR = 30
+
+
+async def find_chat_user(chat_id: int) -> User | None:
+    """Аккаунт, привязанный к чату, в том числе заблокированный."""
     async with async_session_maker() as db:
         result = await db.execute(select(User).where(User.telegram_chat_id == chat_id))
         return result.scalar_one_or_none()
 
 
+async def get_bot_user(chat_id: int) -> User | None:
+    """Только активный аккаунт: заблокированный пользователь не работает и через бота."""
+    user = await find_chat_user(chat_id)
+    return user if user is not None and user.is_active else None
+
+
 # ---------- /start и регистрация ----------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = await get_bot_user(update.effective_chat.id)
+    user = await find_chat_user(update.effective_chat.id)
+    if user and not user.is_active:
+        await update.message.reply_text(BLOCKED_TEXT)
+        return ConversationHandler.END
     if user:
         await update.message.reply_text(
             f"👋 С возвращением, {user.company_name}!\n\n"
@@ -101,6 +120,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "экологической логистики.\n\n"
         "Мы объединяем небольшие партии вторсырья от бизнеса в выгодные "
         "маршруты для переработчиков.\n\n"
+        "Регистрируясь, вы соглашаетесь с политикой конфиденциальности: "
+        "https://qosyu.com/privacy\n\n"
         "Как называется ваша компания (кафе, магазин, офис)?"
     )
     return REG_COMPANY
@@ -123,6 +144,7 @@ async def register_company(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     company_name=company,
                     role=UserRole.SME,
                     telegram_chat_id=chat_id,
+                    consent_at=func.now(),
                 )
             )
             await db.commit()
@@ -142,6 +164,9 @@ async def create_request_start(update: Update, context: ContextTypes.DEFAULT_TYP
     user = await get_bot_user(update.effective_chat.id)
     if not user:
         await query.edit_message_text("Сначала зарегистрируйтесь: отправьте /start")
+        return ConversationHandler.END
+    if user.role != UserRole.SME:
+        await query.edit_message_text("Заявки на вывоз создаёт бизнес-аккаунт.")
         return ConversationHandler.END
     await query.edit_message_text(
         "📝 Новая заявка на вывоз.\n\nВыберите тип вторсырья:",
@@ -205,8 +230,14 @@ async def enter_location(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return REQ_LOCATION
 
     user = await get_bot_user(update.effective_chat.id)
-    if not user:
+    if not user or user.role != UserRole.SME:
         await update.message.reply_text("Сначала зарегистрируйтесь: /start")
+        return ConversationHandler.END
+    if not await rate_limiter.hit(f"bot-request:{user.id}", BOT_REQUESTS_PER_HOUR, 3600):
+        context.user_data.clear()
+        await update.message.reply_text(
+            "Слишком много заявок за час. Попробуйте позже.", reply_markup=ReplyKeyboardRemove()
+        )
         return ConversationHandler.END
 
     waste_type = context.user_data.get("waste_type", "cardboard")
@@ -236,6 +267,8 @@ async def enter_location(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     await update.message.reply_text("Главное меню:", reply_markup=main_keyboard())
     context.user_data.clear()
+    # Оператор узнаёт о заявке из бота так же, как о заявке с сайта; send_alert не падает.
+    await telegram_notify.send_alert(telegram_notify.request_text(new_req, user.company_name))
     return ConversationHandler.END
 
 
@@ -323,13 +356,16 @@ async def link_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Код выдаётся в личном кабинете на сайте — кнопка «Привязать Telegram»."
         )
         return
+    chat_id = update.effective_chat.id
+    if not await rate_limiter.hit(f"tg-link-attempt:{chat_id}", LINK_ATTEMPTS, 600):
+        await update.message.reply_text("Слишком много попыток. Повторите через 10 минут.")
+        return
     user_id = await redeem(context.args[0])
     if user_id is None:
         await update.message.reply_text(
             "❌ Код неверный или просрочен. Получите новый в личном кабинете."
         )
         return
-    chat_id = update.effective_chat.id
     async with async_session_maker() as db:
         # Отвязываем этот chat_id от любого другого аккаунта
         old = await db.execute(select(User).where(User.telegram_chat_id == chat_id))
@@ -337,8 +373,8 @@ async def link_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if old_user is not None and old_user.id != user_id:
             old_user.telegram_chat_id = None
         target = await db.get(User, user_id)
-        if target is None:
-            await update.message.reply_text("❌ Аккаунт не найден.")
+        if target is None or not target.is_active:
+            await update.message.reply_text("❌ Аккаунт не найден или заблокирован.")
             return
         target.telegram_chat_id = chat_id
         await db.commit()
@@ -394,7 +430,8 @@ async def run_bot():
         application = setup_bot()
         await application.initialize()
         await application.start()
-        await application.updater.start_polling(drop_pending_updates=True)
+        # Сообщения, присланные, пока сервис спал, обрабатываются после пробуждения.
+        await application.updater.start_polling(drop_pending_updates=False)
         logger.info("Telegram-бот запущен")
         try:
             while True:

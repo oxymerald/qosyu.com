@@ -24,12 +24,14 @@ COPY = {
                 "OSRM — резервный расчёт маршрута, если 2ГИС недоступен: передаются координаты точек маршрута. Библиотека карт Leaflet загружается в браузер с CDN unpkg.com.",
             ],
             "В браузере сохраняются выбранный язык и токен входа. Отдельный демо-режим использует вымышленные данные в памяти вкладки и не создаёт реальных заявок на вывоз.",
+            "При регистрации на сайте или в Telegram-боте и при отправке формы пилота сохраняется дата согласия на обработку персональных данных.",
             "Для запроса об исправлении или удалении данных используйте опубликованный контакт оператора.",
         ],
         "terms_text": [
             "QOSYU предоставляется как исследовательский прототип для проверки организации сбора вторичного сырья. Демонстрационные данные не подтверждают фактический вывоз или измеренное сокращение выбросов.",
             "Бизнес подаёт заявки, переработчик принимает их и отмечает выполнение. Платформа координирует взаимодействие и сама не осуществляет перевозку. Стоимость, время и условия согласуются сторонами отдельно; гарантированные сроки и платные тарифы пока не предлагаются.",
-            "В основном веб-интерфейсе одиночные дорожные маршруты строятся через API 2ГИС. Многоадресный объезд с учётом ограничений исследуется и проверяется в отдельном тестовом контуре. Расчёт времени является оценкой.",
+            "Аккаунты переработчиков получают доступ к заявкам после проверки администратором. Бизнес может отменить заявку, пока её не взял переработчик, и подтверждает вывоз после сбора.",
+            "Дорожные маршруты строятся через API 2ГИС (до 8 остановок), а при его недоступности — через OSRM или как схема прямых отрезков. Зоны сбора объединяют близкие заявки; модель с учётом массы, грузоподъёмности и окон приёма подключается отдельно и при сбое заменяется группировкой по близости. Расчёт времени является оценкой.",
             "Пользователь отвечает за достоверность отправленных данных и наличие права их передавать. Нельзя использовать платформу для спама, незаконных действий или доступа к чужим данным. Ответы ИИ необходимо проверять перед практическим применением.",
             "Заявка на пилот выражает интерес к участию и не является заказом перевозки или гарантией включения в пилот. В демо-режиме действия изменяют только тестовые данные текущей вкладки.",
         ],
@@ -50,12 +52,14 @@ COPY = {
                 "OSRM — fallback route calculation when 2GIS is unavailable: route point coordinates are sent. The Leaflet map library is loaded into your browser from the unpkg.com CDN.",
             ],
             "Your browser stores your language preference and sign-in token. The separate demo uses fictional data in tab memory and does not create real collection requests.",
+            "When you register on the site or in the Telegram bot, or send the pilot form, the date of your consent to personal data processing is stored.",
             "For data correction or deletion, use the published operator contact.",
         ],
         "terms_text": [
             "QOSYU is a research prototype for evaluating secondary-material collection coordination. Demo data do not establish physical collection or measured emissions reductions.",
             "Businesses submit requests; recyclers accept and mark them complete. The platform coordinates the parties and does not transport material itself. Price, time and conditions are agreed separately. Paid plans and guaranteed deadlines are not currently offered.",
-            "The main web interface uses the 2GIS API for single road routes. Constrained multi-stop routing is researched and evaluated in a separate test environment. Travel times are estimates.",
+            "Recycler accounts get access to requests after an administrator reviews them. A business can cancel a request until a recycler takes it, and confirms the pickup once it is collected.",
+            "Road routes are built with the 2GIS API (up to 8 stops) and, if it is unavailable, with OSRM or as a straight-line sketch. Collection zones group nearby requests; a model that accounts for weight, vehicle capacity and pickup windows can be enabled separately and falls back to proximity grouping on failure. Travel times are estimates.",
             "Users are responsible for accurate submissions and the right to share their data. Spam, unlawful use and access to other users' private data are prohibited. Check AI responses before acting on them.",
             "A pilot enquiry expresses interest and is neither a collection order nor a guarantee of participation. Demo actions change only the test data in the current tab.",
         ],
@@ -76,12 +80,14 @@ COPY = {
                 "OSRM — 2ГИС қолжетімсіз болғанда бағытты резервтік есептеу: бағыт нүктелерінің координаттары беріледі. Leaflet карта кітапханасы браузерге unpkg.com CDN-інен жүктеледі.",
             ],
             "Браузер таңдалған тілді және кіру токенін сақтайды. Бөлек демо-режим қойынды жадындағы ойдан шығарылған деректерді пайдаланады және нақты тасымалдау өтінімдерін жасамайды.",
+            "Сайтта немесе Telegram-ботта тіркелгенде және пилот формасын жібергенде дербес деректерді өңдеуге келісім берілген күн сақталады.",
             "Деректерді түзету немесе жою үшін оператордың жарияланған байланысын пайдаланыңыз.",
         ],
         "terms_text": [
             "QOSYU қайталама шикізат жинауды үйлестіруді тексеруге арналған зерттеу прототипі ретінде ұсынылады. Демо деректер нақты тасымалдауды немесе шығарындылардың өлшенген азаюын растамайды.",
             "Бизнес өтінім береді, өңдеуші оны қабылдап, орындалуын белгілейді. Платформа тараптардың өзара әрекетін үйлестіреді және өзі тасымалдамайды. Баға, уақыт пен шарттар бөлек келісіледі. Ақылы тарифтер мен кепілді мерзімдер әзірге ұсынылмайды.",
-            "Негізгі веб-интерфейсте жеке жол бағыттары 2ГИС API арқылы құрылады. Шектеулері бар көпнүктелі бағыттар бөлек сынақ ортасында зерттеліп, тексеріледі. Жол уақыты шамамен есептеледі.",
+            "Өңдеуші аккаунттары өтінімдерге әкімші тексергеннен кейін қол жеткізеді. Бизнес өтінімді өңдеуші алғанға дейін болдырмай алады және жинаудан кейін алып кетуді растайды.",
+            "Жол бағыттары 2ГИС API арқылы құрылады (8 аялдамаға дейін), ол қолжетімсіз болса — OSRM арқылы немесе түзу сызықтар сызбасы ретінде. Жинау аймақтары жақын өтінімдерді біріктіреді; салмақты, көліктің жүк көтергіштігін және қабылдау терезелерін ескеретін модель бөлек қосылады және ақау болса жақындық бойынша топтастыруға ауысады. Жол уақыты шамамен есептеледі.",
             "Пайдаланушы деректердің дұрыстығына және оларды беруге құқығы бар екеніне жауапты. Спамға, заңсыз әрекеттерге және бөтен деректерге рұқсатсыз қол жеткізуге тыйым салынады. ЖИ жауаптарын қолданар алдында тексеру қажет.",
             "Пилотқа өтінім қатысуға қызығушылықты білдіреді, тасымалдауға тапсырыс немесе қатысу кепілдігі болып саналмайды. Демо әрекеттер тек ағымдағы қойындының сынақ деректерін өзгертеді.",
         ],
@@ -181,7 +187,7 @@ def legal(kind: str, lang: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 {metadata(lang, '/' + kind, title + ' — QOSYU')}
 <link rel="icon" type="image/png" href="/static/brand/qosyu-symbol.png" />
-<link rel="stylesheet" href="/static/css/app.css?v=20261204-privacy" /></head><body class="legal-page">
+<link rel="stylesheet" href="/static/css/app.css?v=20261207-pilot" /></head><body class="legal-page">
 <main class="section"><p><a href="/?lang={lang}">{content['home']}</a> · {languages}</p>
 <article class="card policy-text"><h1>{title}</h1>{paragraphs}
 {contact}</article>
@@ -230,7 +236,7 @@ def not_found_page(lang: str = "ru") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{html.escape(titles[lang])}</title>
 <link rel="icon" type="image/png" href="/static/brand/qosyu-symbol.png" />
-<link rel="stylesheet" href="/static/css/app.css?v=20261204-privacy" /></head><body class="legal-page">
+<link rel="stylesheet" href="/static/css/app.css?v=20261207-pilot" /></head><body class="legal-page">
 <main class="section"><article class="card policy-text">
 <h1>404 · {html.escape(headings[lang])}</h1>
 <p>{html.escape(bodies[lang])}</p>

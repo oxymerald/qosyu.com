@@ -619,3 +619,6 @@ button, input, select, textarea, .workspace .leaflet-container, .leaflet-popup-c
   .model-demo-control, .segmented { width: 100%; }
   .segmented button { flex: 1 1 0; padding: 7px 6px; font-size: 13px; }
 }
+
+.consent-check { display: flex; gap: .5rem; align-items: flex-start; margin: .6rem 0; font-size: .9rem; }
+.consent-check input { margin-top: .2rem; flex: none; }

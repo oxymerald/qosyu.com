@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +10,7 @@ from database import get_db
 from dependencies import get_current_user
 from models import User
 from schemas import LoginIn, PasswordChange, Token, UserCreate, UserOut
-from security import rate_limit
+from security import rate_limit, rate_limiter
 
 router = APIRouter()
 
@@ -28,6 +30,7 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
         hashed_password=get_password_hash(user.password),
         company_name=user.company_name,
         role=user.role,
+        consent_at=datetime.now(timezone.utc),
     )
     db.add(db_user)
     await db.commit()
@@ -43,6 +46,14 @@ async def production_login_limit(request: Request):
 
 @router.post("/login", response_model=Token, dependencies=[Depends(production_login_limit)])
 async def login(data: LoginIn, db: AsyncSession = Depends(get_db)):
+    # Лимит по email дополняет лимит по IP: перебор пароля одного аккаунта
+    # с разных адресов тоже упирается в потолок.
+    if settings.is_production and not await rate_limiter.hit(f"login-email:{data.email}", 10, 900):
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много попыток входа. Попробуйте позже.",
+            headers={"Retry-After": "900"},
+        )
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
     # Единое сообщение об ошибке: не раскрываем, существует ли email
@@ -97,6 +108,10 @@ async def change_password(
     current_user.token_version = new_version
     db.add(current_user)
     await db.commit()
+    # Открытый чат держится на старой сессии: закрываем его.
+    from services.chat_manager import manager
+
+    await manager.close_user(user_id)
     token, expires_in = create_access_token(user_id, user_role, new_version)
     return {
         "message": "Пароль изменён",

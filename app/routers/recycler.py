@@ -119,6 +119,39 @@ async def assign_zone(
     return {"message": "Зона закреплена за вами"}
 
 
+@router.post("/zones/{zone_id}/release")
+async def release_zone(
+    zone_id: int,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.RECYCLER)),
+):
+    """Переработчик отказывается от взятой зоны: она снова открыта для других."""
+    zone = (
+        await db.execute(select(CollectionZone).where(CollectionZone.id == zone_id).with_for_update())
+    ).scalar_one_or_none()
+    if not zone or zone.recycler_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Зона не найдена или закреплена не за вами")
+    if zone.status not in (ZoneStatus.ASSIGNED, ZoneStatus.IN_PROGRESS):
+        raise HTTPException(status_code=409, detail="Зона не находится в работе")
+    zone.status = ZoneStatus.OPEN
+    zone.recycler_id = None
+    request_ids = list(zone.request_ids or [])
+    await db.execute(
+        update(WasteRequest)
+        .where(WasteRequest.id.in_(request_ids), WasteRequest.status == RequestStatus.ASSIGNED)
+        .values(status=RequestStatus.CLUSTERED)
+    )
+    await db.commit()
+    background_tasks.add_task(
+        _notify_zone_smes,
+        request_ids,
+        f"↩️ QOSYU: переработчик отказался от зоны сбора #{zone_id}.\n\n"
+        "Заявка снова доступна другим переработчикам — мы сообщим, когда вывоз назначат.",
+    )
+    return {"message": "Зона снова открыта для других переработчиков"}
+
+
 @router.get("/zones/{zone_id}/route", dependencies=[Depends(rate_limit("route-preview", limit=30, window_seconds=60)), Depends(rate_limit("route-hour", limit=60, window_seconds=3600))])
 async def zone_route(
     zone_id: int,
@@ -227,17 +260,22 @@ async def complete_zone(
     if zone.status not in (ZoneStatus.ASSIGNED, ZoneStatus.IN_PROGRESS):
         raise HTTPException(status_code=409, detail="Зона не находится в работе")
     request_ids = list(zone.request_ids or [])
-    materials = (await db.execute(select(WasteRequest.waste_type, WasteRequest.weight_kg)
-                                  .where(WasteRequest.id.in_(request_ids)))).all()
-    await db.execute(
-        update(WasteRequest)
-        .where(WasteRequest.id.in_(request_ids))
-        .values(status=RequestStatus.COLLECTED)
-    )
+    weights = (data.weights if data else None) or {}
+    if set(weights) - set(request_ids):
+        raise HTTPException(status_code=422, detail="Вес указан для заявки не из этой зоны")
+    pickups = (await db.execute(select(WasteRequest).where(WasteRequest.id.in_(request_ids)))).scalars().all()
+    for pickup in pickups:
+        if pickup.id in weights:
+            pickup.actual_weight_kg = weights[pickup.id]
+        pickup.status = RequestStatus.COLLECTED
     zone.status = ZoneStatus.COMPLETED
     actual_weight = data.actual_weight_kg if data else None
-    cardboard_kg = sum(weight for material, weight in materials if material == WasteType.CARDBOARD)
-    if actual_weight is not None and materials and all(material == WasteType.CARDBOARD for material, _ in materials):
+    if actual_weight is None and pickups and all(p.id in weights for p in pickups):
+        actual_weight = round(sum(weights[p.id] for p in pickups), 3)
+    cardboard_kg = sum(weights.get(p.id, p.weight_kg) for p in pickups if p.waste_type == WasteType.CARDBOARD)
+    if not weights and actual_weight is not None and pickups and all(
+        p.waste_type == WasteType.CARDBOARD for p in pickups
+    ):
         cardboard_kg = actual_weight
     co2_saved = calculate_co2_saved(cardboard_kg)
     event = CollectionEvent(
@@ -255,7 +293,7 @@ async def complete_zone(
         request_ids,
         f"✅ QOSYU: вторсырьё вывезено!\n\nЗона #{zone_id} завершена. "
         f"Модельный эквивалент для зоны: {co2_saved} кг CO₂-экв.\n{CO2E_FORMULA_RU}\n"
-        "Спасибо, что перерабатываете!",
+        "Подтвердите вывоз в личном кабинете QOSYU. Спасибо, что перерабатываете!",
     )
     return {"message": "Зона завершена, ESG-метрики обновлены"}
 
