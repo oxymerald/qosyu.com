@@ -8,7 +8,7 @@ from database import get_db
 from dependencies import get_current_user
 from models import User
 from schemas import LoginIn, PasswordChange, Token, UserCreate, UserOut
-from security import rate_limit
+from security import rate_limit, rate_limiter
 
 router = APIRouter()
 
@@ -43,6 +43,14 @@ async def production_login_limit(request: Request):
 
 @router.post("/login", response_model=Token, dependencies=[Depends(production_login_limit)])
 async def login(data: LoginIn, db: AsyncSession = Depends(get_db)):
+    # Лимит по email дополняет лимит по IP: перебор пароля одного аккаунта
+    # с разных адресов тоже упирается в потолок.
+    if settings.is_production and not await rate_limiter.hit(f"login-email:{data.email}", 10, 900):
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много попыток входа. Попробуйте позже.",
+            headers={"Retry-After": "900"},
+        )
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
     # Единое сообщение об ошибке: не раскрываем, существует ли email
