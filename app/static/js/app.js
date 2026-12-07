@@ -677,7 +677,9 @@ function renderCabinetSidebar() {
     loadRoutingSettings();
     renderTelegramBlock();
   } else {
-    box.innerHTML = `<div class="side-block"><p class="meta">${esc(t("admin.title"))} → ${esc(t("tab.admin"))}</p></div>`;
+    box.innerHTML = `<div class="side-block"><p class="meta">${esc(t("admin.title"))} → ${esc(t("tab.admin"))}</p></div>
+      <div class="side-block" id="telegramBlock"></div>`;
+    renderTelegramBlock();
   }
   box.insertAdjacentHTML("afterbegin", `<div class="side-block"><h3>${esc(t("map.searchTitle"))}</h3>
     <form id="mapSearchForm"><label for="mapSearchInput">${esc(t("map.searchHint"))}</label>
@@ -903,7 +905,7 @@ async function loadSmeSidebar() {
       ? reqs.map((r) => `
           <div class="list-item">
             <span>${esc(wasteLabel(r.waste_type))} · ${esc(r.weight_kg)} ${kg}${actualWeight(r)}${pickupDetails(r)}</span>
-            <span style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+            <span class="item-actions">
               <span class="status-chip ${r.status === "collected" || r.status === "verified" ? "ok" : ""}">${esc(statusLabel(r.status))}</span>
               ${requestActions(r)}
             </span>
@@ -1026,9 +1028,9 @@ async function loadRecyclerSidebar() {
     const myBox = document.getElementById("sideMyZones");
     myBox.innerHTML = mine.length
       ? mine.map((z) => `
-          <div class="list-item">
+          <div class="list-item stacked">
             <span>#${z.id}<br /><span class="meta">${z.request_count} · ${esc(z.total_weight_kg)} ${kg}</span></span>
-            <span style="display:flex;gap:.35rem">
+            <span class="item-actions">
               <button class="btn btn-outline btn-sm" data-route="${z.id}">${esc(t("cab.route"))}</button>
               <button class="btn btn-wine btn-sm" data-complete="${z.id}" data-weight="${esc(z.total_weight_kg)}">${esc(t("cab.complete"))}</button>
               <button class="btn btn-outline btn-sm" data-release="${z.id}">${esc(t("cab.releaseZone"))}</button>
@@ -1186,7 +1188,7 @@ async function loadRequestsHistory() {
           <div class="list-item">
             <span><strong>${esc(wasteLabel(r.waste_type))}</strong> — ${esc(r.weight_kg)} ${kg}${actualWeight(r)}
               <br /><span class="meta">${esc((r.created_at || "").slice(0, 10))}</span>${pickupDetails(r)}</span>
-            <span style="display:flex;gap:.5rem;align-items:center">
+            <span class="item-actions">
               <span class="status-chip ${r.status === "collected" || r.status === "verified" ? "ok" : ""}">${esc(statusLabel(r.status))}</span>
               ${requestActions(r)}
             </span>
@@ -1630,7 +1632,51 @@ async function loadAdmin() {
   loadAdminPilots();
   loadAdminRequests();
   loadAdminRoutingRuns();
+  loadAdminPilotMetrics();
 }
+
+async function loadAdminPilotMetrics() {
+  const box = document.getElementById("adminPilotMetrics");
+  if (!box) return;
+  try {
+    const m = await api("/admin/pilot-metrics?days=30");
+    const show = (value, suffix = "") => value == null ? "—" : `${new Intl.NumberFormat(getLang()).format(value)}${suffix}`;
+    const tiles = [
+      [m.requests.created, "metrics.requests"],
+      [m.requests.collected, "metrics.collected"],
+      [m.requests.confirmation_rate_pct, "metrics.confirmed", "%"],
+      [m.kg_collected, "metrics.kg"],
+      [m.trips.count, "metrics.trips"],
+      [m.trips.kg_mean, "metrics.kgPerTrip"],
+      [m.trips.km_mean, "metrics.kmPerTrip"],
+      [m.trips.kg_per_km, "metrics.kgPerKm"],
+      [m.wait_hours.to_pickup.median, "metrics.waitPickup"],
+      [m.businesses.repeat_rate_pct, "metrics.repeat", "%"],
+      [m.routing.saved_vs_b1_pct, "metrics.savingB1", "%"],
+      [m.routing.saved_vs_b0_pct, "metrics.savingB0", "%"],
+    ];
+    box.innerHTML = `<div class="admin-tiles">${tiles.map(([value, key, suffix]) =>
+      `<div class="admin-tile"><span class="tile-num">${esc(show(value, suffix))}</span><span class="tile-cap">${esc(t(key))}</span></div>`).join("")}</div>
+      <p class="meta">${esc(t("metrics.note"))} ${esc(m.routing_model)}</p>`;
+  } catch (err) { box.textContent = err.message; }
+}
+
+document.getElementById("pilotCsvBtn")?.addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetch(`${API_BASE}/admin/pilot-metrics?days=30&format=csv`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!response.ok) throw new Error(`Error ${response.status}`);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = "qosyu_pilot_30d.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch (err) { toast(err.message, "error"); }
+  finally { button.disabled = false; }
+});
 
 async function loadAdminRoutingRuns() {
   const box = document.getElementById("adminRoutingRuns");
@@ -1704,12 +1750,14 @@ async function loadAdminUsers(search = "") {
             ${u.telegram_linked ? "✈️" : ""}
             <br /><span class="meta">${esc(u.email)} · ${esc((u.created_at || "").slice(0, 10))}</span>
             ${!u.is_active ? `<br /><span class="status-chip warn">${esc(t("admin.blocked"))}</span>` : ""}</span>
+          <span class="item-actions">
           ${u.role === "recycler"
             ? `<button class="btn btn-sm ${u.is_approved ? "btn-outline" : "btn-wine"}" data-approve="${u.id}" data-value="${u.is_approved ? "0" : "1"}">${esc(t(u.is_approved ? "admin.revoke" : "admin.approve"))}</button>`
             : ""}
           ${u.role !== "admin"
             ? `<button class="btn btn-sm ${u.is_active ? "btn-outline" : "btn-wine"}" data-toggle="${u.id}" data-active="${u.is_active ? "0" : "1"}">${u.is_active ? esc(t("admin.block")) : esc(t("admin.unblock"))}</button>`
             : ""}
+          </span>
         </div>`)
       .join("");
     box.querySelectorAll("[data-approve]").forEach((btn) =>

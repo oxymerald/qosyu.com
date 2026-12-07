@@ -61,9 +61,45 @@ async def send_alert(text: str, *, transport: httpx.AsyncBaseTransport | None = 
             _warned_unconfigured = True
             logger.warning("Telegram alerts are off: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set")
         return False
+    return await _post(settings.TELEGRAM_CHAT_ID.strip(), text, transport=transport)
+
+
+async def new_recycler_alert(user_id: int, company_name, *,
+                             transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """A recycler registered: admins with a linked Telegram get Approve/Block buttons.
+
+    Without such admins the plain alert goes to the operator chat. Never raises."""
+    text = (f"🆕 Новый переработчик ждёт одобрения\n#{user_id} · {_field(company_name)}\n"
+            "Пока его не одобрят, он не видит заявки и адреса.")
+    chats = []
+    if settings.TELEGRAM_BOT_TOKEN.strip():
+        try:
+            from sqlalchemy import select
+
+            from database import async_session_maker
+            from models import User, UserRole
+
+            async with async_session_maker() as db:
+                chats = list((await db.execute(select(User.telegram_chat_id).where(
+                    User.role == UserRole.ADMIN, User.is_active.is_(True), User.telegram_chat_id.isnot(None),
+                ))).scalars())
+        except Exception as exc:
+            logger.warning("Admin chats not loaded: %s", type(exc).__name__)
+    if not chats:
+        await send_alert(text + "\nОдобрите его в админ-панели на сайте.", transport=transport)
+        return
+    markup = {"inline_keyboard": [[{"text": "✅ Одобрить", "callback_data": f"adm:ok:{user_id}"},
+                                   {"text": "🚫 Заблокировать", "callback_data": f"adm:block:{user_id}"}]]}
+    for chat_id in chats:
+        await _post(chat_id, text, reply_markup=markup, transport=transport)
+
+
+async def _post(chat_id, text: str, *, reply_markup: dict | None = None,
+                transport: httpx.AsyncBaseTransport | None = None) -> bool:
     url = API_URL.format(token=settings.TELEGRAM_BOT_TOKEN.strip())
-    payload = {"chat_id": settings.TELEGRAM_CHAT_ID.strip(), "text": text,
-               "disable_web_page_preview": True}
+    payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT_S, transport=transport) as client:
             # Hard cap on top of the per-phase httpx timeouts.

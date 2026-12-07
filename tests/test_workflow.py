@@ -7,7 +7,7 @@ import uuid
 import httpx
 
 
-async def approve(email):
+async def approve(email, **values):
     """Stands in for the administrator's approval in the isolated database."""
     from sqlalchemy import update
     from sqlalchemy.ext.asyncio import create_async_engine
@@ -17,7 +17,7 @@ async def approve(email):
 
     engine = create_async_engine(settings.DATABASE_URL)
     async with engine.begin() as conn:
-        await conn.execute(update(User).where(User.email == email).values(is_approved=True))
+        await conn.execute(update(User).where(User.email == email).values(is_approved=True, **values))
     await engine.dispose()
 
 
@@ -112,12 +112,32 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(selected_zone, [z["id"] for z in mine])
             reqs = (await client.get("/requests/my", headers=sme)).json()
             self.assertEqual({r["status"] for r in reqs if r["id"] in ids[:2]}, {"collected"})
-            self.assertEqual(next(r for r in reqs if r["id"] == ids[0])["actual_weight_kg"], 12.5)
+            first = next(r for r in reqs if r["id"] == ids[0])
+            self.assertEqual(first["actual_weight_kg"], 12.5)
+            self.assertTrue(first["assigned_at"] and first["collected_at"], first)
             # The business confirms the pickup; weighed mass replaces the declared one in ESG.
             self.assertEqual((await client.post(f"/requests/{ids[0]}/confirm", headers=winner)).status_code, 403)
             self.assertEqual((await client.post(f"/requests/{ids[0]}/confirm", headers=sme)).status_code, 200)
             self.assertEqual((await client.post(f"/requests/{ids[0]}/confirm", headers=sme)).status_code, 409)
             self.assertEqual((await client.get("/analytics/esg/sme", headers=sme)).json()["total_recycled_kg"], 22.5)
+            confirmed = next(r for r in (await client.get("/requests/my", headers=sme)).json() if r["id"] == ids[0])
+            self.assertIsNotNone(confirmed["verified_at"])
+            # Pilot metrics for the operator: JSON summary and per-request CSV.
+            admin_email = f"admin-{suffix}@example.com"
+            await client.post("/auth/register", json={"email": admin_email, "password": "LocalTest-2026!", "company_name": "Ops", "role": "sme", "consent": True})
+            from models import UserRole
+            await approve(admin_email, role=UserRole.ADMIN)
+            login = await client.post("/auth/login", json={"email": admin_email, "password": "LocalTest-2026!"})
+            admin = {"Authorization": f"Bearer {login.json()['access_token']}"}
+            self.assertEqual((await client.get("/admin/pilot-metrics", headers=sme)).status_code, 403)
+            metrics = await client.get("/admin/pilot-metrics?days=7", headers=admin)
+            self.assertEqual(metrics.status_code, 200, metrics.text)
+            m = metrics.json()
+            self.assertGreaterEqual(m["requests"]["verified"], 1)
+            self.assertGreaterEqual(m["trips"]["count"], 1)
+            self.assertGreaterEqual(m["wait_hours"]["to_pickup"]["n"], 2)
+            csv_text = (await client.get("/admin/pilot-metrics?days=7&format=csv", headers=admin)).text
+            self.assertIn(f"\n{ids[0]},", csv_text)
             self.assertEqual((await client.get("/ai/status")).json()["available"], False)
 
 

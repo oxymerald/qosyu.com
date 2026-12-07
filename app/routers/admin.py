@@ -224,6 +224,28 @@ async def client_ip_check(request: Request):
     }
 
 
+@router.get("/pilot-metrics", dependencies=[admin_only])
+async def pilot_metrics(
+    days: int = Query(30, ge=1, le=365),
+    format: Literal["json", "csv"] = Query("json"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Pilot figures: volumes, trips, waiting time, repeat businesses, model P vs baselines.
+
+    format=csv returns one row per request of the period for your own analysis."""
+    from services import pilot_metrics as metrics
+
+    requests, trips, runs = await metrics.load(db, days)
+    if format == "csv":
+        return Response(
+            content=metrics.to_csv(requests, trips),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="qosyu_pilot_{days}d.csv"',
+                     "Cache-Control": "no-store"},
+        )
+    return metrics.summarize(requests, trips, runs, days)
+
+
 @router.get("/routing-stats", dependencies=[admin_only])
 async def routing_stats(
     format: Literal["json", "csv"] = Query("json"),

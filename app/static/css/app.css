@@ -622,3 +622,10 @@ button, input, select, textarea, .workspace .leaflet-container, .leaflet-popup-c
 
 .consent-check { display: flex; gap: .5rem; align-items: flex-start; margin: .6rem 0; font-size: .9rem; }
 .consent-check input { margin-top: .2rem; flex: none; }
+
+/* Buttons inside list rows keep their natural width (side blocks make buttons full-width). */
+.list-item .btn { width: auto; margin-top: 0; }
+.item-actions { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; align-items: center; flex: none; max-width: 100%; }
+.list-item.stacked { flex-direction: column; align-items: stretch; gap: .5rem; }
+.list-item.stacked .item-actions { justify-content: flex-start; }
+.list-item.stacked .item-actions .btn { flex: 1 1 0; min-width: 0; }
