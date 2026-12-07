@@ -48,6 +48,11 @@ async def upgrade_schema(conn, schema: str):
         ("users", "consent_at", "TIMESTAMPTZ"),
         ("pilot_applications", "consent_at", "TIMESTAMPTZ"),
         ("waste_requests", "actual_weight_kg", "DOUBLE PRECISION"),
+        ("waste_requests", "clustered_at", "TIMESTAMPTZ"),
+        ("waste_requests", "assigned_at", "TIMESTAMPTZ"),
+        ("waste_requests", "collected_at", "TIMESTAMPTZ"),
+        ("waste_requests", "verified_at", "TIMESTAMPTZ"),
+        ("collection_zones", "assigned_at", "TIMESTAMPTZ"),
     ):
         await conn.execute(
             text(f"ALTER TABLE IF EXISTS {identifier}.{table} ADD COLUMN IF NOT EXISTS {column} {sql_type}")

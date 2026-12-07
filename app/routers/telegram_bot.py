@@ -36,7 +36,7 @@ from config import settings
 from database import async_session_maker
 from security import rate_limiter
 from services import telegram_notify
-from models import RequestStatus, User, UserRole, WasteRequest, WasteType
+from models import PilotApplication, RequestStatus, User, UserRole, WasteRequest, WasteType
 from services.esg import CO2E_FORMULA_RU, calculate_co2_saved, collected_weights_query
 
 logger = logging.getLogger("qosyu.bot")
@@ -67,6 +67,16 @@ def main_keyboard() -> InlineKeyboardMarkup:
             [InlineKeyboardButton("📝 Создать заявку", callback_data="create")],
             [InlineKeyboardButton("📋 Мои заявки", callback_data="my")],
             [InlineKeyboardButton("🌱 ESG-отчёт", callback_data="esg")],
+        ]
+    )
+
+
+def admin_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("🧾 Переработчики на проверке", callback_data="adm:pending")],
+            [InlineKeyboardButton("📊 Метрики пилота (30 дней)", callback_data="adm:stats")],
+            [InlineKeyboardButton("📨 Заявки на пилот", callback_data="adm:pilots")],
         ]
     )
 
@@ -106,6 +116,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = await find_chat_user(update.effective_chat.id)
     if user and not user.is_active:
         await update.message.reply_text(BLOCKED_TEXT)
+        return ConversationHandler.END
+    if user and user.role == UserRole.ADMIN:
+        await update.message.reply_text("🛠 Панель администратора QOSYU", reply_markup=admin_keyboard())
         return ConversationHandler.END
     if user:
         await update.message.reply_text(
@@ -339,6 +352,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "🤖 QOSYU Bot\n\n"
         "/start — регистрация и главное меню\n"
         "/link <код> — привязать веб-аккаунт (код в личном кабинете на сайте)\n"
+        "/admin — панель администратора (для привязанного аккаунта администратора)\n"
         "/help — эта справка\n"
         "/cancel — отменить текущее действие\n\n"
         "Заявка на вывоз вторсырья создаётся за 20 секунд:\n"
@@ -387,6 +401,95 @@ async def link_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# ---------- Панель администратора ----------
+
+async def get_bot_admin(chat_id: int) -> User | None:
+    user = await get_bot_user(chat_id)
+    return user if user is not None and user.role == UserRole.ADMIN else None
+
+
+async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await get_bot_admin(update.effective_chat.id):
+        await update.message.reply_text(
+            "Команда доступна администратору. Привяжите Telegram в кабинете администратора на сайте."
+        )
+        return
+    await update.message.reply_text("🛠 Панель администратора QOSYU", reply_markup=admin_keyboard())
+
+
+async def pending_recyclers_view(note: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    async with async_session_maker() as db:
+        waiting = (await db.execute(
+            select(User).where(User.role == UserRole.RECYCLER, User.is_approved.is_(False),
+                               User.is_active.is_(True)).order_by(User.id).limit(10)
+        )).scalars().all()
+    back = [InlineKeyboardButton("⬅️ Меню", callback_data="adm:menu")]
+    if not waiting:
+        return (note + "Нет переработчиков на проверке ✅").strip(), InlineKeyboardMarkup([back])
+    lines = [note + "🧾 Ждут одобрения (✅ — одобрить, 🚫 — заблокировать):", ""]
+    rows = []
+    for u in waiting:
+        name = (u.company_name or "—")[:40]
+        lines.append(f"#{u.id} · {name} · {u.email} · {u.created_at:%d.%m}" if u.created_at else f"#{u.id} · {name}")
+        rows.append([InlineKeyboardButton(f"✅ #{u.id} {name[:18]}", callback_data=f"adm:ok:{u.id}"),
+                     InlineKeyboardButton("🚫", callback_data=f"adm:block:{u.id}")])
+    rows.append(back)
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
+async def moderate_recycler(user_id: int, approve: bool) -> str:
+    async with async_session_maker() as db:
+        target = await db.get(User, user_id)
+        if target is None or target.role != UserRole.RECYCLER:
+            return f"#{user_id}: переработчик не найден.\n\n"
+        if approve:
+            target.is_approved = True
+        else:
+            target.is_active = False
+        await db.commit()
+        name = target.company_name or "—"
+    if not approve:
+        from services.chat_manager import manager
+
+        await manager.close_user(user_id)
+    return f"{'✅ Одобрен' if approve else '🚫 Заблокирован'}: #{user_id} · {name}\n\n"
+
+
+async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    # Права проверяются при каждом нажатии: кнопки могли остаться в старом сообщении.
+    if not await get_bot_admin(update.effective_chat.id):
+        await query.edit_message_text("Недостаточно прав.")
+        return
+    parts = (query.data or "").split(":")
+    action = parts[1] if len(parts) > 1 else "menu"
+    if action in ("ok", "block") and len(parts) == 3 and parts[2].isdigit():
+        note = await moderate_recycler(int(parts[2]), approve=action == "ok")
+        text, markup = await pending_recyclers_view(note)
+    elif action == "pending":
+        text, markup = await pending_recyclers_view()
+    elif action == "stats":
+        from services import pilot_metrics
+
+        async with async_session_maker() as db:
+            requests, trips, runs = await pilot_metrics.load(db, 30)
+        text = pilot_metrics.telegram_text(pilot_metrics.summarize(requests, trips, runs, 30))
+        markup = admin_keyboard()
+    elif action == "pilots":
+        async with async_session_maker() as db:
+            apps = (await db.execute(
+                select(PilotApplication).order_by(PilotApplication.id.desc()).limit(5)
+            )).scalars().all()
+        text = "📨 Последние заявки на пилот:\n\n" + ("\n\n".join(
+            f"#{a.id} · {a.company_name}\n{a.contact}" + (f"\n{a.comment[:200]}" if a.comment else "")
+            for a in apps) if apps else "пока нет")
+        markup = admin_keyboard()
+    else:
+        text, markup = "🛠 Панель администратора QOSYU", admin_keyboard()
+    await query.edit_message_text(text, reply_markup=markup, disable_web_page_preview=True)
+
+
 def setup_bot() -> Application:
     application = Application.builder().token(settings.TELEGRAM_BOT_TOKEN).build()
 
@@ -417,6 +520,8 @@ def setup_bot() -> Application:
     application.add_handler(request_creation)
     application.add_handler(CommandHandler("link", link_account))
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("admin", admin_command))
+    application.add_handler(CallbackQueryHandler(admin_callback, pattern="^adm:"))
     application.add_handler(CallbackQueryHandler(my_requests, pattern="^my$"))
     application.add_handler(CallbackQueryHandler(esg_report, pattern="^esg$"))
     return application

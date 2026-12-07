@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -134,5 +136,6 @@ async def confirm_pickup(
     if req.status != RequestStatus.COLLECTED:
         raise HTTPException(status_code=409, detail="Подтвердить можно только вывезенную заявку")
     req.status = RequestStatus.VERIFIED
+    req.verified_at = datetime.now(timezone.utc)
     await db.commit()
     return {"id": req.id, "status": req.status.value}

@@ -119,6 +119,11 @@ class WasteRequest(Base):
     location_geom = Column(Geometry('POINT', srid=4326), nullable=False)
     status = Column(Enum(RequestStatus), default=RequestStatus.PENDING, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # When each step happened, for the pilot metrics (time to pickup and so on).
+    clustered_at = Column(DateTime(timezone=True), nullable=True)
+    assigned_at = Column(DateTime(timezone=True), nullable=True)
+    collected_at = Column(DateTime(timezone=True), nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
 
 class CollectionZone(Base):
     __tablename__ = "collection_zones"
@@ -132,6 +137,7 @@ class CollectionZone(Base):
     status = Column(Enum(ZoneStatus), default=ZoneStatus.OPEN, index=True)
     optimized_route = Column(JSON)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    assigned_at = Column(DateTime(timezone=True), nullable=True)
 
 class CollectionEvent(Base):
     __tablename__ = "collection_events"

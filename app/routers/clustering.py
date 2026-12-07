@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -69,9 +71,11 @@ async def generate_zones(
     else:
         zones = await create_collection_zones(db, pending)
     clustered_ids = {rid for z in zones for rid in z.request_ids}
+    now = datetime.now(timezone.utc)
     for req in pending:
         if req.id in clustered_ids:
             req.status = RequestStatus.CLUSTERED
+            req.clustered_at = now
     await db.commit()
     for zone in zones:
         if (zone.optimized_route or {}).get("source") != "qosyu_p":

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,7 +8,7 @@ from auth import create_access_token, get_password_hash, verify_password
 from config import settings
 from database import get_db
 from dependencies import get_current_user
-from models import User
+from models import User, UserRole
 from schemas import LoginIn, PasswordChange, Token, UserCreate, UserOut
 from security import rate_limit, rate_limiter
 
@@ -21,7 +21,7 @@ router = APIRouter()
     status_code=201,
     dependencies=[Depends(rate_limit("register", limit=10, window_seconds=3600))],
 )
-async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
+async def register(user: UserCreate, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == user.email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Такой email уже зарегистрирован")
@@ -35,6 +35,11 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
     db.add(db_user)
     await db.commit()
     await db.refresh(db_user)
+    if db_user.role == UserRole.RECYCLER:
+        from services import telegram_notify
+
+        # Administrators approve recyclers: tell them right away, with buttons in Telegram.
+        background_tasks.add_task(telegram_notify.new_recycler_alert, db_user.id, db_user.company_name)
     return db_user
 
 

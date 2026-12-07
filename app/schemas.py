@@ -165,6 +165,9 @@ class WasteRequestOut(BaseModel):
     pickup_to_min: Optional[int] = Field(default=None, exclude=True)
     status: RequestStatus
     created_at: datetime
+    assigned_at: Optional[datetime] = None
+    collected_at: Optional[datetime] = None
+    verified_at: Optional[datetime] = None
 
     @computed_field
     @property

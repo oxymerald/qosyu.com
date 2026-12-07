@@ -62,9 +62,9 @@ services:
         value: "47.1167"
       - key: DEPOT_LON
         value: "51.8833"
-      # Switch to qosyu_p to plan zones with the research model (fallback: DBSCAN).
+      # Zones are planned by the research model P; any failure or timeout falls back to DBSCAN.
       - key: ROUTING_MODEL
-        value: dbscan
+        value: qosyu_p
       - key: ROUTING_VEHICLE_CAPACITY_KG
         value: "400"
       - key: ROUTING_MAX_STOPS

@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -100,13 +102,15 @@ async def assign_zone(
         raise HTTPException(status_code=404, detail="Зона не найдена")
     if zone.status != ZoneStatus.OPEN:
         raise HTTPException(status_code=409, detail="Зона уже занята")
+    now = datetime.now(timezone.utc)
     zone.status = ZoneStatus.ASSIGNED
     zone.recycler_id = current_user.id
+    zone.assigned_at = now
     request_ids = list(zone.request_ids or [])
     await db.execute(
         update(WasteRequest)
         .where(WasteRequest.id.in_(request_ids))
-        .values(status=RequestStatus.ASSIGNED)
+        .values(status=RequestStatus.ASSIGNED, assigned_at=now)
     )
     await db.commit()
     background_tasks.add_task(compute_route_for_zone, zone_id)
@@ -136,11 +140,12 @@ async def release_zone(
         raise HTTPException(status_code=409, detail="Зона не находится в работе")
     zone.status = ZoneStatus.OPEN
     zone.recycler_id = None
+    zone.assigned_at = None
     request_ids = list(zone.request_ids or [])
     await db.execute(
         update(WasteRequest)
         .where(WasteRequest.id.in_(request_ids), WasteRequest.status == RequestStatus.ASSIGNED)
-        .values(status=RequestStatus.CLUSTERED)
+        .values(status=RequestStatus.CLUSTERED, assigned_at=None)
     )
     await db.commit()
     background_tasks.add_task(
@@ -264,10 +269,12 @@ async def complete_zone(
     if set(weights) - set(request_ids):
         raise HTTPException(status_code=422, detail="Вес указан для заявки не из этой зоны")
     pickups = (await db.execute(select(WasteRequest).where(WasteRequest.id.in_(request_ids)))).scalars().all()
+    now = datetime.now(timezone.utc)
     for pickup in pickups:
         if pickup.id in weights:
             pickup.actual_weight_kg = weights[pickup.id]
         pickup.status = RequestStatus.COLLECTED
+        pickup.collected_at = now
     zone.status = ZoneStatus.COMPLETED
     actual_weight = data.actual_weight_kg if data else None
     if actual_weight is None and pickups and all(p.id in weights for p in pickups):
@@ -281,7 +288,7 @@ async def complete_zone(
     event = CollectionEvent(
         zone_id=zone.id,
         recycler_id=current_user.id,
-        start_time=zone.created_at,
+        start_time=zone.assigned_at or zone.created_at,
         end_time=func.now(),
         co2_saved_kg=co2_saved,
         actual_weight_kg=actual_weight,
