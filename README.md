@@ -126,3 +126,7 @@ docker compose -p qosyu-tests -f compose.test.yml down
 
 - Автор платформы и алгоритмической модели: Ахметжанов Айсултан.
 - Помощь в тестировании интерфейса и обсуждении на этапе хакатона: Галымжанулы Бекарыс, Жалел Данияр.
+
+## Мобильное приложение
+
+Нативное приложение на Flutter для Android — папка `mobile/`, собирается в GitHub Actions. Как устроено и как менять: [mobile/README.md](mobile/README.md), план работ: [mobile/PLAN.md](mobile/PLAN.md).
