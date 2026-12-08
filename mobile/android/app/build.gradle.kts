@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Package on the phone; never change it after people installed the app.
         applicationId = "com.qosyu.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -45,8 +45,6 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
             // Release key from CI; without it the APK gets the debug key (installable, not updatable).
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
