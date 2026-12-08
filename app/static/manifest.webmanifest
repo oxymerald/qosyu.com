@@ -1,0 +1,17 @@
+{
+  "id": "/?source=pwa",
+  "name": "QOSYU — сбор вторсырья",
+  "short_name": "QOSYU",
+  "description": "Заявки на вывоз вторсырья, маршруты для переработчиков и ESG-отчёт. Атырау.",
+  "lang": "ru",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#990011",
+  "icons": [
+    {"src": "/static/brand/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/brand/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/brand/app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

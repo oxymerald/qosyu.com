@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     # Чат оператора для мгновенных уведомлений о новых заявках (id чата/группы или
     # @канал). Без токена или chat_id уведомления просто не отправляются.
     TELEGRAM_CHAT_ID: str = ""
+    # --- Android-приложение (android/) ---
+    # /.well-known/assetlinks.json подтверждает, что приложение и сайт — одного владельца:
+    # тогда Android открывает сайт в приложении без адресной строки. SHA-256 отпечатки
+    # ключа подписи (публичные, не секрет), через запятую.
+    ANDROID_PACKAGE: str = "com.qosyu.app"
+    ANDROID_CERT_SHA256: str = ""
     # --- AI (Gemini) ---
     AI_PROVIDER: str = "gemini"
     GEMINI_API_KEY: str = ""

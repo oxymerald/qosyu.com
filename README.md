@@ -126,3 +126,7 @@ docker compose -p qosyu-tests -f compose.test.yml down
 
 - Автор платформы и алгоритмической модели: Ахметжанов Айсултан.
 - Помощь в тестировании интерфейса и обсуждении на этапе хакатона: Галымжанулы Бекарыс, Жалел Данияр.
+
+## Android-приложение
+
+Сайт устанавливается как приложение (PWA), а папка `android/` собирает APK для Android (Trusted Web Activity) в GitHub Actions. Подробности, как менять и выпускать: [android/README.md](android/README.md).

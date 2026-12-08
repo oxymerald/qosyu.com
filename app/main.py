@@ -31,6 +31,7 @@ from routers import (
     public,
 )
 from public_pages import frontend, legal, not_found_page, robots_txt, sitemap_xml
+import pwa
 from security import (
     BodySizeLimitMiddleware,
     PayloadTooLargeError,
@@ -163,6 +164,7 @@ app.include_router(admin.router)
 app.include_router(ai.router)
 app.include_router(maps.router)
 app.include_router(public.router)
+app.include_router(pwa.router)
 
 
 @app.get("/health", tags=["service"])

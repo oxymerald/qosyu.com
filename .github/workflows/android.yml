@@ -1,0 +1,80 @@
+# Builds the Android app (android/). On main it also publishes the signed APK as a
+# GitHub release: https://github.com/oxymerald/qosyu.com/releases/latest/download/qosyu.apk
+name: android
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 1.0.${{ github.run_number }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            if [ "$PUBLISH" = "true" ]; then
+              echo "::error::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets (android/README.md)"
+              exit 1
+            fi
+            echo "::notice::No signing key: building an unsigned APK only to check the build."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/qosyu-release.p12"
+          echo "QOSYU_KEYSTORE_FILE=$RUNNER_TEMP/qosyu-release.p12" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: android
+        env:
+          QOSYU_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Verify signature
+        if: env.QOSYU_KEYSTORE_FILE != ''
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          cp android/app/build/outputs/apk/release/app-release.apk qosyu.apk
+          "$apksigner" verify --print-certs qosyu.apk | grep -i "SHA-256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qosyu-android-${{ env.VERSION_NAME }}
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 14
+
+      - name: Publish release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-v$VERSION_NAME" qosyu.apk \
+            --title "QOSYU Android $VERSION_NAME" --latest \
+            --notes "Скачайте qosyu.apk на телефон и установите. Обновление ставится поверх старой версии."

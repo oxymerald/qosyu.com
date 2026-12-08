@@ -3,6 +3,14 @@
 /* ================= Утилиты ================= */
 
 const API_BASE = "";
+// Opened from the Android app or the installed PWA (start_url carries source=pwa).
+const APP_MODE = (() => {
+  try {
+    if (new URLSearchParams(location.search).get("source") === "pwa") sessionStorage.setItem("qosyu_app", "1");
+    return sessionStorage.getItem("qosyu_app") === "1" || matchMedia("(display-mode: standalone)").matches;
+  } catch (_) { return false; }
+})();
+let backGuarded = false;  // see guardBackButton()
 
 function esc(value) {
   return String(value ?? "")
@@ -254,6 +262,7 @@ const modalContent = document.getElementById("modalContent");
 function openModal(html) {
   modalContent.innerHTML = html;
   modalBackdrop.classList.remove("hidden");
+  guardBackButton();
 }
 function closeModal() {
   modalBackdrop.classList.add("hidden");
@@ -369,6 +378,7 @@ function updateRoleTabs() {
 }
 
 function activateTab(name) {
+  if (name !== "map") guardBackButton();
   document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("tab-active", b.dataset.tab === name));
   Object.entries(panes).forEach(([key, id]) =>
     document.getElementById(id).classList.toggle("hidden", key !== name)
@@ -1835,7 +1845,34 @@ async function loadAdminRequests() {
       setSession(null, null);
     }
   }
+  // The installed app opens straight into the cabinet when the user is logged in.
+  if (APP_MODE && state.user) showCabinet();
 })();
+
+/* ================= Installed app (Android / PWA) ================= */
+
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+// Android's back button walks the browser history. While a modal or a tab other than
+// the map is open, one history entry is kept in reserve, so "back" closes it instead
+// of leaving the app.
+function guardBackButton() {
+  if (!APP_MODE || backGuarded) return;
+  history.pushState({ qosyuBack: true }, "");
+  backGuarded = true;
+}
+window.addEventListener("popstate", () => {
+  if (!backGuarded) return;
+  backGuarded = false;
+  const activeTab = document.querySelector(".tab-btn.tab-active")?.dataset.tab;
+  if (!modalBackdrop.classList.contains("hidden")) closeModal();
+  else if (!cabinetPage.classList.contains("hidden") && activeTab && activeTab !== "map") activateTab("map");
+  const stillOpen = !modalBackdrop.classList.contains("hidden")
+    || (document.querySelector(".tab-btn.tab-active")?.dataset.tab ?? "map") !== "map";
+  if (stillOpen && !cabinetPage.classList.contains("hidden")) guardBackButton();
+});
 
 // 2GIS route to a stop by car. 2GIS expects LONGITUDE first: /to/<lon>,<lat>.
 function dgisRouteUrl(lat, lon) {

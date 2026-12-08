@@ -56,6 +56,12 @@ services:
         sync: false
       - key: TELEGRAM_CHAT_ID
         sync: false
+      # Android app (android/): package and the public SHA-256 fingerprint of its signing key,
+      # published in /.well-known/assetlinks.json so the app opens without an address bar.
+      - key: ANDROID_PACKAGE
+        value: com.qosyu.app
+      - key: ANDROID_CERT_SHA256
+        value: "26:95:A9:29:CA:77:F3:0E:1E:F3:BB:B9:0E:4C:34:E8:1E:50:45:81:20:CC:3F:B5:3C:A4:B3:32:E0:F9:0D:74"
       - key: OSRM_BASE_URL
         value: https://router.project-osrm.org
       - key: DEPOT_LAT
