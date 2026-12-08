@@ -56,8 +56,8 @@ services:
         sync: false
       - key: TELEGRAM_CHAT_ID
         sync: false
-      # Android app (android/): package and the public SHA-256 fingerprint of its signing key,
-      # published in /.well-known/assetlinks.json so the app opens without an address bar.
+      # Android app (mobile/): package and the public SHA-256 fingerprint of its signing key,
+      # published in /.well-known/assetlinks.json (Android App Links). CI checks the APK against it.
       - key: ANDROID_PACKAGE
         value: com.qosyu.app
       - key: ANDROID_CERT_SHA256

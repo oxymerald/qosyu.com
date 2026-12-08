@@ -1,9 +1,0 @@
-.gradle/
-build/
-local.properties
-.idea/
-*.iml
-# Signing keys never go into git.
-*.jks
-*.keystore
-*.p12

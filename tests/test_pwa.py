@@ -58,12 +58,12 @@ class PwaRoutesTests(unittest.IsolatedAsyncioTestCase):
 
     def test_render_publishes_the_same_fingerprint(self):
         root = Path(__file__).resolve().parents[1]
-        if not (root / "render.yaml").is_file() or not (root / "android").is_dir():
+        if not (root / "render.yaml").is_file() or not (root / "mobile").is_dir():
             self.skipTest("repository files are not mounted (integration container)")
         render = (root / "render.yaml").read_text()
         self.assertIn(f'value: "{FINGERPRINT}"', render)
-        gradle = (root / "android/app/build.gradle").read_text()
-        self.assertIn('applicationId  : "com.qosyu.app"', gradle)
+        configure = (root / "mobile/tool/configure_android.py").read_text()
+        self.assertIn('APPLICATION_ID = "com.qosyu.app"', configure)
         self.assertEqual(settings.ANDROID_PACKAGE, "com.qosyu.app")
 
 

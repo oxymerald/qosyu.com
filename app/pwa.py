@@ -1,8 +1,8 @@
-"""Installable app: the PWA files and the Android Digital Asset Links.
+"""Installable site (PWA) and the Android Digital Asset Links.
 
-The Android app in android/ opens this site in a Trusted Web Activity. Android
-shows it full screen only when /.well-known/assetlinks.json names the app's
-package and the fingerprint of the key it is signed with.
+The site can be added to the home screen (manifest + an offline-page service worker).
+/.well-known/assetlinks.json names the Android app (mobile/) and its signing key, so
+Android can trust links between qosyu.com and the app (App Links).
 """
 from pathlib import Path
 
