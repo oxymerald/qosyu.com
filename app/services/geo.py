@@ -190,6 +190,39 @@ def matrix_stop_order(matrix):
     return min((paths[(complete, last)][0] + matrix[last + 1][0], paths[(complete, last)][1])
                for last in range(count))[1]
 
+OSRM_TABLE_MAX_POINTS = 100  # public OSRM server limit for the Table service
+OSRM_TABLE_TIMEOUT_S = 6.0
+
+
+async def osrm_table(points: list[tuple[float, float]], osrm_url: str) -> dict | None:
+    """Directed road matrices from the OSRM Table API: {"distances": m, "durations": s}.
+
+    Rows are origins and columns destinations, so one-way streets keep the matrix
+    asymmetric. None when OSRM is not configured, unavailable or the answer is
+    incomplete; the caller then uses the straight-line estimate and says so.
+    """
+    if not osrm_url or not 2 <= len(points) <= OSRM_TABLE_MAX_POINTS:
+        return None
+    coords_str = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in points)
+    url = f"{osrm_url.rstrip('/')}/table/v1/driving/{coords_str}?annotations=distance,duration"
+    try:
+        async with httpx.AsyncClient(timeout=OSRM_TABLE_TIMEOUT_S) as client:
+            resp = await client.get(url)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("code") != "Ok":
+        return None
+    distances, durations = data.get("distances"), data.get("durations")
+    if not isinstance(distances, list) or not isinstance(durations, list):
+        return None
+    if len(distances) != len(points) or len(durations) != len(points):
+        return None
+    return {"distances": distances, "durations": durations}
+
+
 async def osrm_trip(
     depot: tuple[float, float], stops: list[tuple[float, float]], osrm_url: str
 ) -> dict | None:

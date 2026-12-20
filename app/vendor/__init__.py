@@ -4,14 +4,24 @@ Nothing under ``vendor/qosyu_research`` or ``vendor/configs`` may be edited: the
 files are byte-identical to the locked Stage 4 archive and are checked against
 ``MANIFEST.sha256`` by ``tests/test_vendor_qosyu_research.py``. Production glue
 belongs outside this directory. See ``vendor/README.md``.
+
+``vendor/qosyu_stage7/stage7_lib.py`` is the Stage 7 library (fast exact P construction,
+Ruin & Recreate, relocate/swap/2-opt), byte-identical to the Stage 7 evidence archive and
+imported only through ``load_stage7()``, which checks its SHA-256 first.
 """
 from hashlib import sha256
+import importlib.util
 from pathlib import Path
 import sys
+import threading
 
 VENDOR_DIR = Path(__file__).resolve().parent
 MANIFEST = VENDOR_DIR / "MANIFEST.sha256"
 PARAMETER_LOCK = VENDOR_DIR / "configs" / "parameter_lock.json"
+# Stage 7 library (Прил. 7), byte-identical to the line in QOSYU_Stage7_Evidence.zip/MANIFEST.sha256.
+STAGE7_LIB = VENDOR_DIR / "qosyu_stage7" / "stage7_lib.py"
+STAGE7_LIB_SHA256 = "b6aabc0d8da7352f8410ca6a464b9a1519b06cabb6707045c749b438a6404cbc"
+_stage7_lock = threading.Lock()
 
 _PACKAGE_PREFIX = "src/qosyu_research/"
 _CONFIG_PREFIX = "configs/"
@@ -27,6 +37,36 @@ def enable_qosyu_research() -> None:
     path = str(VENDOR_DIR)
     if path not in sys.path:
         sys.path.append(path)
+
+
+def load_stage7():
+    """Import the vendored Stage 7 library after checking its SHA-256; cached in ``sys.modules``.
+
+    It is registered under its original name ``stage7_lib`` and imports the frozen
+    ``qosyu_research`` package, so that package is enabled first.
+    """
+    with _stage7_lock:
+        module = sys.modules.get("stage7_lib")
+        if module is not None:
+            return module
+        source = STAGE7_LIB.read_bytes()
+        if sha256(source).hexdigest() != STAGE7_LIB_SHA256:
+            raise ImportError("vendored stage7_lib.py does not match the Stage 7 evidence manifest")
+        enable_qosyu_research()
+        spec = importlib.util.spec_from_file_location("stage7_lib", STAGE7_LIB)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["stage7_lib"] = module
+        try:
+            # Execute exactly the bytes that were hashed.
+            exec(compile(source, str(STAGE7_LIB), "exec"), module.__dict__)
+        except BaseException:
+            del sys.modules["stage7_lib"]
+            raise
+        return module
+
+
+def stage7_digest() -> str:
+    return STAGE7_LIB_SHA256
 
 
 def manifest_entries() -> dict[str, str]:

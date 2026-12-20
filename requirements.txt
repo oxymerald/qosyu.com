@@ -10,6 +10,8 @@ PyJWT==2.15.1
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 scikit-learn==1.5.2
+# Stage 7 routing (P_fast + R&R + 2-opt) was verified with NumPy 2.3.5; also required by scikit-learn.
+numpy==2.3.5
 httpx>=0.25.2,<0.26.0
 redis==5.0.1
 python-telegram-bot==20.7

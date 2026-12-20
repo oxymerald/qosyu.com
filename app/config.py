@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     ROUTING_MAX_STOPS: int = Field(default=15, ge=2, le=20)  # заявок на один вызов модели
     ROUTING_TIMEOUT_S: float = Field(default=3.0, gt=0, le=10)  # лимит одного вызова модели
     ROUTING_DETOUR_FACTOR: float = Field(default=1.35, ge=1, le=3)  # прямая -> дорога
+    # Маршрут зоны в кабинете переработчика: P_fast + R&R + 2-opt (Stage 7) на матрице OSRM Table.
+    ROUTING_FAST_ROUTE: bool = True
 
     # --- Первичный администратор (создаётся при старте, если задан) ---
     ADMIN_EMAIL: str = ""

@@ -20,6 +20,7 @@ from models import (
 from schemas import CollectionZoneOut, ZoneComplete, minutes_to_clock
 from services.collection_access import visible_zone_condition, zone_has_request
 from services.esg import CO2E_FORMULA_RU, calculate_co2_saved, zone_cardboard_weights
+from services import routing_model
 from services.geo import compute_route, compute_route_for_zone, compute_route_with_order
 from security import rate_limit
 
@@ -197,8 +198,70 @@ async def zone_route(
     requests = [r for r, _ in rows]
     companies = {r.id: company for r, company in rows}
     stops = [(r.latitude, r.longitude) for r in requests]
-    planned = zone.optimized_route if (zone.optimized_route or {}).get("source") == "qosyu_p" else None
     index = {r.id: i for i, r in enumerate(requests)}
+
+    def stop_out(req, position: int, planned_at: str | None = None, trip: int | None = None) -> dict:
+        out = {
+            "order": position,
+            "request_id": req.id,
+            "lat": req.latitude,
+            "lon": req.longitude,
+            "waste_type": req.waste_type.value,
+            "weight_kg": req.weight_kg,
+            "company": companies.get(req.id),
+            "address": req.address,
+            "pickup_note": req.pickup_note,
+            "pickup_from": minutes_to_clock(req.pickup_from_min),
+            "pickup_to": minutes_to_clock(req.pickup_to_min),
+            "planned_at": planned_at,
+        }
+        if trip is not None:
+            out["trip"] = trip
+        return out
+
+    # 1) Stage 7 model on the road matrix: order, trips, capacity, loading/unloading, windows.
+    plan, model_fallback = None, "disabled"
+    if settings.ROUTING_FAST_ROUTE:
+        plan, model_fallback = await routing_model.plan_zone_route(depot, requests, settings.OSRM_BASE_URL)
+    if plan:
+        geometry, sources, warning = [], [], None
+        ordered_stops = []
+        for trip in plan["trips"]:
+            trip_stops = [stops[index[rid]] for rid in trip["request_ids"]]
+            # Providers only draw the fixed order; the model's numbers are not replaced.
+            drawn = await compute_route_with_order(depot, trip_stops, list(range(len(trip_stops))),
+                                                   settings.OSRM_BASE_URL)
+            sources.append(drawn["source"])
+            warning = warning or drawn.get("provider_warning")
+            geometry += drawn["geometry"][1:] if geometry else drawn["geometry"]
+            for rid, planned_at in zip(trip["request_ids"], trip["service_starts"]):
+                ordered_stops.append(stop_out(requests[index[rid]], len(ordered_stops) + 1, planned_at,
+                                              trip["vehicle"]))
+        source = "heuristic" if "heuristic" in sources else sources[0]
+        model = plan["model"]
+        return {
+            "zone_id": zone.id,
+            "source": source,
+            "order_source": "qosyu_p_fast",
+            "matrix_source": model["matrix_source"],
+            "approximate": "heuristic" in sources,
+            "provider_warning": warning,
+            "service_minutes_per_stop": routing_model.ZONE_SERVICE_S // 60,
+            "unload_minutes": routing_model.UNLOAD_S // 60,
+            "start": {"lat": depot[0], "lon": depot[1]},
+            "distance_km": round(plan["distance_m"] / 1000, 1),
+            "duration_min": round(plan["duration_s"] / 60),
+            "total_weight_kg": zone.total_weight_kg,
+            "stops": ordered_stops,
+            "trips": [{k: trip[k] for k in ("vehicle", "request_ids", "distance_m", "duration_s", "load_kg",
+                                            "earliest_departure", "finish")} for trip in plan["trips"]],
+            "geometry": geometry,
+            "model": model,
+            "model_fallback_reason": None,
+        }
+
+    # 2) Fallback: the order fixed at zone generation, else the provider's own round trip.
+    planned = zone.optimized_route if (zone.optimized_route or {}).get("source") == "qosyu_p" else None
     if planned and sorted(planned.get("request_order") or []) == sorted(index):
         # The routing model fixed the visiting order; providers only draw it.
         route = await compute_route_with_order(
@@ -211,25 +274,8 @@ async def zone_route(
         planned_starts = {}
         route = await compute_route(depot, stops, settings.OSRM_BASE_URL)
 
-    ordered_stops = []
-    for position, stop_index in enumerate(route["waypoint_order"], start=1):
-        req = requests[stop_index]
-        ordered_stops.append(
-            {
-                "order": position,
-                "request_id": req.id,
-                "lat": req.latitude,
-                "lon": req.longitude,
-                "waste_type": req.waste_type.value,
-                "weight_kg": req.weight_kg,
-                "company": companies.get(req.id),
-                "address": req.address,
-                "pickup_note": req.pickup_note,
-                "pickup_from": minutes_to_clock(req.pickup_from_min),
-                "pickup_to": minutes_to_clock(req.pickup_to_min),
-                "planned_at": planned_starts.get(req.id),
-            }
-        )
+    ordered_stops = [stop_out(requests[stop_index], position, planned_starts.get(requests[stop_index].id))
+                     for position, stop_index in enumerate(route["waypoint_order"], start=1)]
 
     return {
         "zone_id": zone.id,
@@ -245,6 +291,7 @@ async def zone_route(
         "stops": ordered_stops,
         "geometry": route["geometry"],
         "model": planned["model"] if planned else None,
+        "model_fallback_reason": model_fallback,
     }
 
 
