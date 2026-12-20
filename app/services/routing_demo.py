@@ -9,6 +9,11 @@ Shown side by side: P (the model), B1 (greedy nearest-point trips) and B0
 (every request its own trip, a counterfactual). Control C and the methodology
 notes are returned in ``methodology`` for the collapsible "About the method" panel.
 
+P runs as the autonomous Stage 7 method ``P_fast + R&R + 2-opt`` (vendored
+``stage7_lib``, pure Python + NumPy): the exact fast replica of the P construction,
+Ruin & Recreate if it is stuck, then relocate/swap/2-opt. The answer names the
+mode, and every plan was checked by the independent DirectValidator.
+
 Production serves ``static/data/routing_demo_cache.json``, written once by
 ``scripts/precompute_demo.py``: the same ``compute()`` output plus road geometry
 for drawing (OSRM, OpenStreetMap data). It is used only while it was made with
@@ -74,6 +79,11 @@ NOTES_RU = {
     "distances": "Расстояния — по прямой × 1,35 как оценка дорожных, время — при 30 км/ч, плюс погрузка "
                  "и разгрузка. Линии на карте схематичны: прямые отрезки между точками, не дороги.",
     "scenario": "Точки и заявки условные: вымышленные адреса в Атырау, без реальных компаний.",
+    "mode": "Режим P: P_fast + R&R + 2-opt (Stage 7). P_fast — точная быстрая реализация правила вставки P: "
+            "на 588 задачах научной работы её маршруты совпали с исходной реализацией. Если построение заходит "
+            "в тупик, часть заявок снимается и вставляется заново (ruin and recreate), затем маршрут улучшается "
+            "перестановками relocate, swap и 2-opt. Чистый Python и NumPy, без OR-Tools; каждое решение проверено "
+            "независимым валидатором. Этот режим не входит в замороженную методику v1.1 основной серии.",
 }
 # Replaces "distances" in the precomputed file, whose lines follow the streets.
 NOTE_DISTANCES_ROADS_RU = (
@@ -84,7 +94,7 @@ NOTE_DISTANCES_ROADS_RU = (
 )
 
 CACHE_PATH = Path(__file__).resolve().parents[1] / "static" / "data" / "routing_demo_cache.json"
-CACHE_FORMAT = 1
+CACHE_FORMAT = 2  # 2: P is the Stage 7 autonomous method
 
 _cache: dict[str, dict] = {}
 _locks: dict[str, asyncio.Lock] = {}
@@ -111,6 +121,7 @@ def load_precomputed(path: Path = CACHE_PATH) -> dict[str, dict]:
         return {}
     if (not isinstance(payload, dict) or payload.get("format") != CACHE_FORMAT
             or payload.get("vendor_manifest_sha256") != vendor.manifest_digest()
+            or payload.get("stage7_lib_sha256") != vendor.stage7_digest()
             or payload.get("detour_factor") != settings.ROUTING_DETOUR_FACTOR):
         logger.warning("Routing demo: precomputed file is for another model version or detour factor, "
                        "computing live")
@@ -152,25 +163,31 @@ def compute(scenario_id: str) -> dict:
     requests = scenario_requests(scenario_id)
     weights = {f"Q{r.id}": r.weight_kg for r in requests}
     instance, _ = rm.build_instance(DEPOT, requests, rm.Fleet(capacity_kg=CAPACITY_KG))
-    results = rm.run_methods(instance, {"P": DEMO_BUDGET_S, "B1": rm.BASELINE_BUDGET_S,
-                                        "B0": rm.BASELINE_BUDGET_S, "C": DEMO_BUDGET_S},
+    fast = rm.run_fast(instance, DEMO_BUDGET_S, lock_wait_s=DEMO_LOCK_WAIT_S)
+    results = rm.run_methods(instance, {"B1": rm.BASELINE_BUDGET_S, "B0": rm.BASELINE_BUDGET_S, "C": DEMO_BUDGET_S},
                              lock_wait_s=DEMO_LOCK_WAIT_S)
 
     def public(method: str) -> dict | None:
-        summary = rm.method_summary(instance, method, results[method][0])
+        if method == "P":
+            trips = [r.request_ids for r in fast.solution.routes if r.request_ids]
+            summary = {"method": "P", "status": "FEASIBLE", "termination": fast.termination,
+                       "runtime_ms": round(fast.runtime_s * 1000), "trips": trips,
+                       "distance_m": fast.solution.total_distance_m,
+                       "duration_s": sum(rm.trip_seconds(instance, t) for t in trips)}
+        else:
+            summary = rm.method_summary(instance, method, results[method][0])
         if summary is None or summary["trips"] is None:
             return None
         trips = [{"vehicle": k + 1, "stops": [int(rid[1:]) for rid in trip],
                   "distance_m": rm.trip_distance(instance, trip), "duration_s": rm.trip_seconds(instance, trip),
                   "load_kg": sum(weights[rid] for rid in trip)}
                  for k, trip in enumerate(summary["trips"])]
+        extra = {"algorithm": fast.algorithm} if method == "P" else {}
         return {**{k: summary[k] for k in ("method", "status", "termination", "runtime_ms",
                                            "distance_m", "duration_s")},
-                "counterfactual": method == "B0", "trips": trips}
+                **extra, "counterfactual": method == "B0", "trips": trips}
 
     p = public("P")
-    if p is None:
-        raise rm.ModelUnavailable("no_solution", str(results["P"][0].termination_reason))
     b1, b0, control = public("B1"), public("B0"), public("C")
     control_delta = None
     if control:
@@ -187,6 +204,7 @@ def compute(scenario_id: str) -> dict:
         "comparison": {"vs_B1": _saving(p, b1), "vs_B0": _saving(p, b0)},
         "methodology": {
             **rm.model_identity(),
+            "algorithm": fast.summary(timing=False),
             "control": control and {**{k: control[k] for k in ("method", "status", "termination",
                                                                "distance_m", "duration_s")},
                                     "trips": len(control["trips"]),

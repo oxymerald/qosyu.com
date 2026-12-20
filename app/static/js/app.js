@@ -1126,6 +1126,8 @@ async function showZoneRoute(zoneId, startOverride) {
     const bounds = L.latLngBounds(route.geometry.length ? route.geometry : route.stops.map((s) => [s.lat, s.lon]));
 
 
+    const fast = route.order_source === "qosyu_p_fast" && route.model;
+    const multiTrip = fast && (route.trips?.length || 0) > 1;
     const srcLabel = route.source === "2gis" ? t("route.source.2gis") : route.source === "osrm" ? t("route.source.osrm") : t("route.source.heuristic");
     const panel = document.getElementById("routePanel");
     panel.innerHTML = `
@@ -1139,12 +1141,16 @@ async function showZoneRoute(zoneId, startOverride) {
         <div><span>${esc(t("route.stops"))}</span><b>${route.stops.length}</b></div>
       </div>
       <div class="route-load"><span>${esc(t("route.totalWeight"))}</span><strong>${esc(route.total_weight_kg)} ${kg}</strong></div>
+      ${multiTrip ? `<p class="route-note">${route.trips.map(trip => `${esc(t("route.trip"))} ${esc(trip.vehicle)}: ${esc(trip.request_ids.length)} · ${esc(trip.load_kg)} ${kg} · ${esc((trip.distance_m / 1000).toFixed(1))} ${esc(t("common.km"))}`).join("<br>")}</p>` : ""}
       ${route.approximate ? `<p class="route-warning">${esc(t("route.approxWarning"))}</p>` : ""}
       ${route.provider_warning ? `<p class="route-warning">${esc(t("route.providerFallback"))}</p>` : ""}
-      ${route.order_source === "qosyu_p" ? `<p class="route-note">${esc(t("route.orderModel"))}</p>` : route.order_source === "2gis_matrix" ? `<p class="route-note">${esc(t("public.orderRoad"))}</p>` : route.source === "2gis" && route.order_source === "geographic" ? `<p class="route-warning">${esc(t("public.orderGeo"))}</p>` : ""}
-      <p class="route-note">${esc(t(route.order_source === "qosyu_p" ? "route.limitsModel" : "route.limits"))}</p>
+      ${fast ? `<p class="route-note">${esc(t(route.matrix_source === "osrm_table" ? "route.orderFast" : "route.orderFastEstimate").replace("{q}", route.model?.capacity_kg ?? ""))}</p>`
+        : route.order_source === "qosyu_p" ? `<p class="route-note">${esc(t("route.orderModel"))}</p>` : route.order_source === "2gis_matrix" ? `<p class="route-note">${esc(t("public.orderRoad"))}</p>` : route.source === "2gis" && route.order_source === "geographic" ? `<p class="route-warning">${esc(t("public.orderGeo"))}</p>` : ""}
+      ${route.model_fallback_reason && route.model_fallback_reason !== "disabled" ? `<p class="route-warning">${esc(t("route.modelFallback"))}</p>` : ""}
+      <p class="route-note">${esc(t(fast ? "route.limitsFast" : route.order_source === "qosyu_p" ? "route.limitsModel" : "route.limits"))}</p>
+      ${fast ? `<p class="meta">${esc(t("modelDemo.mode"))}: ${esc(route.model.algorithm)} · ${esc(route.model.runtime_ms)} ms · DirectValidator ✓</p>` : ""}
       <ol class="route-list">
-        ${route.stops.map((s, i) => `<li class="route-item"><button class="route-stop-button" data-stop="${i}"><span class="route-num">${s.order}</span><span><strong>${esc(s.company || "—")}</strong><br>${esc(wasteLabel(s.waste_type))} · ${esc(s.weight_kg)} ${kg}${s.planned_at ? ` · ${esc(t("route.plannedAt"))} ${esc(s.planned_at)}` : ""}${pickupDetails(s)}</span></button>${dgisLink(s)}</li>`).join("")}
+        ${route.stops.map((s, i) => `<li class="route-item"><button class="route-stop-button" data-stop="${i}"><span class="route-num">${s.order}</span><span><strong>${esc(s.company || "—")}</strong><br>${multiTrip ? `${esc(t("route.trip"))} ${esc(s.trip)} · ` : ""}${esc(wasteLabel(s.waste_type))} · ${esc(s.weight_kg)} ${kg}${s.planned_at ? ` · ${esc(t("route.plannedAt"))} ${esc(s.planned_at)}` : ""}${pickupDetails(s)}</span></button>${dgisLink(s)}</li>`).join("")}
       </ol>
       <p class="meta route-src">${esc(srcLabel)}. ${esc(t(route.source === "2gis" ? "route.timeHint2gis" : "route.timeHint"))}</p>`;
     panel.classList.remove("hidden");

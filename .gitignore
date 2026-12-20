@@ -6,6 +6,12 @@ backups/
 *.dump
 *.pem
 *.key
+# Android signing key (kept by the owner and in GitHub secrets only)
+android-signing/
+*.p12
+*.jks
+*.keystore
+keystore-base64.txt
 
 # Python
 __pycache__/

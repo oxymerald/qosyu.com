@@ -3,7 +3,7 @@ target-version = "py311"
 line-length = 120
 src = ["app", "tests"]
 # Frozen research code is byte-checked against its archive; never lint or reformat it.
-extend-exclude = ["app/vendor/qosyu_research"]
+extend-exclude = ["app/vendor/qosyu_research", "app/vendor/qosyu_stage7"]
 
 [tool.ruff.lint]
 # Focus on real bugs, undefined/unused names, bare excepts, and mutable defaults.

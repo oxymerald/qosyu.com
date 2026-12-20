@@ -1,6 +1,7 @@
 """One-off: precompute the public routing demo with road geometry.
 
-Runs atyrau-12 and atyrau-25 through the current model (P, B1, B0 and control C)
+Runs atyrau-12 and atyrau-25 through the current model (P as the Stage 7 autonomous
+method P_fast + R&R + 2-opt, B1, B0 and control C)
 exactly as ``services.routing_demo.compute`` does on the server, then fetches the
 street geometry of every leg (depot -> stop -> ... -> depot) from OSRM so the map
 can draw trips along the streets of Atyrau. Optimisation is unchanged: it runs on
@@ -13,7 +14,7 @@ No 2GIS calls. The scenario points are fictional. From the repository root:
         python scripts/precompute_demo.py
 
 Commit the resulting ``app/static/data/routing_demo_cache.json``. Re-run after
-any change to the vendored model, the scenarios or ROUTING_DETOUR_FACTOR: the
+any change to the vendored model or stage7_lib, the scenarios or ROUTING_DETOUR_FACTOR: the
 server ignores a file made for another model version and computes live.
 """
 from __future__ import annotations
@@ -160,7 +161,7 @@ def main() -> int:
     fetcher = LegFetcher(args.osrm)
     scenarios = {}
     for scenario_id in routing_demo.SCENARIOS:
-        print(f"{scenario_id}: running P, B1, B0, C ...")
+        print(f"{scenario_id}: running P (P_fast + R&R + 2-opt), B1, B0, C ...")
         data = routing_demo.compute(scenario_id)
         scenarios[scenario_id] = with_roads(data, fetcher)
         source = data["methodology"]["geometry_source"]
@@ -170,6 +171,7 @@ def main() -> int:
         "format": routing_demo.CACHE_FORMAT,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "vendor_manifest_sha256": vendor.manifest_digest(),
+        "stage7_lib_sha256": vendor.stage7_digest(),
         "detour_factor": settings.ROUTING_DETOUR_FACTOR,
         "geometry_provider": args.osrm,
         "scenarios": scenarios,

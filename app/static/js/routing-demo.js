@@ -128,6 +128,7 @@
         <p class="saving-main">${esc(km(p.distance_m))}</p>
         <p>${esc(t("modelDemo.timeShort"))}: ${esc(duration(p.duration_s))}</p>
         <p>${esc(t("modelDemo.trips"))}: ${p.trips.length} · ${esc(number(data.scenario.total_weight_kg, 0))} ${esc(t("common.kg"))}</p>
+        ${p.algorithm ? `<p class="meta">${esc(t("modelDemo.mode"))}: ${esc(p.algorithm)}</p>` : ""}
       </article>
       ${savingCard(t("modelDemo.vsB1"), data.comparison.vs_B1, "B1")}
       ${savingCard(t("modelDemo.vsB0"), data.comparison.vs_B0, "B0")}`;
@@ -138,7 +139,11 @@
     const control = m.control
       ? `<p>${esc(fill(t("modelDemo.controlResult"), { km: number(m.control.distance_m / 1000), pct: `${m.control.p_minus_c_distance_pct > 0 ? "+" : ""}${number(m.control.p_minus_c_distance_pct)}` }))}</p>`
       : "";
-    return `<p>${esc(t("modelDemo.noteControl"))}</p>${control}
+    const p = data.methods.P;
+    const mode = m.algorithm
+      ? `<p>${esc(t("modelDemo.noteMode"))}</p><p class="meta">${esc(fill(t("modelDemo.modeResult"), { ms: p.runtime_ms, moves: m.algorithm.local_search_moves, rr: m.algorithm.rr_events }))}</p>`
+      : "";
+    return `${mode}<p>${esc(t("modelDemo.noteControl"))}</p>${control}
       <p>${esc(t("modelDemo.noteB1"))}</p>
       <p>${esc(t("modelDemo.noteB0"))}</p>
       <p>${esc(t(roads(data) ? "modelDemo.noteDistancesRoads" : "modelDemo.noteDistances"))}</p>

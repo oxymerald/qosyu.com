@@ -36,10 +36,12 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from hashlib import sha256
 
+import numpy as np
+
 import vendor
 from config import settings
 from schemas import DEFAULT_PICKUP_WINDOW_MIN, PICKUP_DAY_END_MIN, PICKUP_DAY_START_MIN, minutes_to_clock
-from services.geo import cluster_requests, haversine_km
+from services.geo import OSRM_TABLE_MAX_POINTS, cluster_requests, haversine_km, osrm_table
 
 vendor.enable_qosyu_research()
 
@@ -54,6 +56,11 @@ SERVICE_BASE_S = 120
 SERVICE_PER_KG_S = 6
 DISTANCE_MODEL = "HAVERSINE_X_DETOUR_CEIL_M_METRIC_CLOSURE"
 SPEED_MODEL = "CONSTANT_30_KMH_CEIL_S"
+OSRM_DISTANCE_MODEL = "OSRM_TABLE_CEIL_M_METRIC_CLOSURE"
+OSRM_SPEED_MODEL = "OSRM_TABLE_CEIL_S_METRIC_CLOSURE"
+MATRIX_OSRM = "osrm_table"
+MATRIX_ESTIMATE = "haversine_x_detour"
+FAST_ALGORITHM = "P_fast + R&R + 2-opt"
 TOTAL_TIMEOUT_FACTOR = 4  # all model calls of one zone generation together
 _LOCK_WAIT_S = 0.5
 
@@ -114,17 +121,65 @@ def metric_closure(distance, duration):
 
     Same procedure as ``metric_closure`` in the Stage 5 addon: it guarantees the
     triangle inequality the insertion rule assumes (no negative insertion cost).
+    Floyd-Warshall with the lexicographic order (distance, time), vectorised over
+    (i, j) for each k: with zero diagonals this equals the plain triple loop.
     """
-    d = [list(row) for row in distance]
-    t = [list(row) for row in duration]
-    n = len(d)
-    for k in range(n):
-        for i in range(n):
-            for j in range(n):
-                via = (d[i][k] + d[k][j], t[i][k] + t[k][j])
-                if via < (d[i][j], t[i][j]):
-                    d[i][j], t[i][j] = via
-    return tuple(tuple(row) for row in d), tuple(tuple(row) for row in t)
+    d = np.array(distance, dtype=np.int64)
+    t = np.array(duration, dtype=np.int64)
+    for k in range(len(d)):
+        via_d = d[:, k, None] + d[None, k, :]
+        via_t = t[:, k, None] + t[None, k, :]
+        better = (via_d < d) | ((via_d == d) & (via_t < t))
+        d = np.where(better, via_d, d)
+        t = np.where(better, via_t, t)
+    return tuple(map(tuple, d.tolist())), tuple(map(tuple, t.tolist()))
+
+
+@dataclass(frozen=True)
+class Matrices:
+    """Directed integer matrices (depot first) and where they came from."""
+    distance: tuple
+    duration: tuple
+    source: str  # MATRIX_OSRM | MATRIX_ESTIMATE
+
+    @property
+    def distance_model(self) -> str:
+        return OSRM_DISTANCE_MODEL if self.source == MATRIX_OSRM else DISTANCE_MODEL
+
+    @property
+    def speed_model(self) -> str:
+        return OSRM_SPEED_MODEL if self.source == MATRIX_OSRM else SPEED_MODEL
+
+
+def estimate_matrices(points: list[tuple[float, float]]) -> Matrices:
+    distance, duration = road_estimate_matrices(points, settings.ROUTING_DETOUR_FACTOR)
+    return Matrices(distance, duration, MATRIX_ESTIMATE)
+
+
+def osrm_matrices(table: dict | None) -> Matrices | None:
+    """Directed road matrices from an OSRM Table answer, closed under shortest paths.
+
+    OSRM gives asymmetric matrices (one-way streets, turns); they are used as they
+    are. Only missing or broken entries make the whole answer unusable.
+    """
+    if not table:
+        return None
+    distance, duration = table.get("distances"), table.get("durations")
+    n = len(distance or ())
+    if n < 2 or not isinstance(duration, list) or len(duration) != n:
+        return None
+    rows_d, rows_t = [], []
+    for row_d, row_t in zip(distance, duration):
+        if not isinstance(row_d, list) or not isinstance(row_t, list) or len(row_d) != n or len(row_t) != n:
+            return None
+        if any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in (*row_d, *row_t)):
+            return None
+        rows_d.append([math.ceil(v) for v in row_d])
+        rows_t.append([math.ceil(v) for v in row_t])
+    for i in range(n):
+        rows_d[i][i] = rows_t[i][i] = 0
+    closed_d, closed_t = metric_closure(rows_d, rows_t)
+    return Matrices(closed_d, closed_t, MATRIX_OSRM)
 
 
 # ---------- instance ----------
@@ -146,8 +201,13 @@ def service_seconds(weight_kg: float) -> int:
     return SERVICE_BASE_S + math.ceil(SERVICE_PER_KG_S * weight_kg)
 
 
-def build_instance(depot: tuple[float, float], requests: list, fleet: Fleet):
-    """Return (instance, shadow); the shadow passes the frozen Stage 4 schema."""
+def build_instance(depot: tuple[float, float], requests: list, fleet: Fleet, *,
+                   matrices: Matrices | None = None, service_s: int | None = None):
+    """Return (instance, shadow); the shadow passes the frozen Stage 4 schema.
+
+    ``matrices`` default to the straight-line estimate; ``service_s`` replaces the
+    research loading time (120 s + 6 s/kg) by a fixed time per stop.
+    """
     from qosyu_research.models import Depot, Instance, Metadata, Request, Vehicle
     from qosyu_research.validation import SchemaError, schema
 
@@ -167,16 +227,19 @@ def build_instance(depot: tuple[float, float], requests: list, fleet: Fleet):
         ready, deadline = _window_s(request)
         # Shadow planar coordinates; real distances come only from the matrices.
         model_requests.append(Request(rid, 5010 + 10 * i, 5000, weight, 0, ready, deadline,
-                                      service_seconds(request.weight_kg)))
-    distance, duration = road_estimate_matrices(
-        [depot] + [(r.latitude, r.longitude) for r in requests], settings.ROUTING_DETOUR_FACTOR)
+                                      service_s if service_s is not None else service_seconds(request.weight_kg)))
+    if matrices is None:
+        matrices = estimate_matrices([depot] + [(r.latitude, r.longitude) for r in requests])
+    if len(matrices.distance) != len(requests) + 1:
+        raise ModelUnavailable("invalid_input", "matrix size")
+    distance, duration = matrices.distance, matrices.duration
     digest = sha256(json.dumps([ids, weights, [r.ready_time for r in model_requests],
                                 [r.deadline for r in model_requests], distance, m, capacity]).encode()).hexdigest()
     rho = total / (m * capacity)
     meta = Metadata(f"production-{digest[:16]}", "qosyu-production", "production", 0, 0,
                     len(requests), m, capacity, "MANUAL", "MANUAL", min(1.0, rho), rho, "MANUAL",
                     HORIZON_S, MAX_ROUTE_S, UNLOAD_S, source="QOSYU_PRODUCTION",
-                    distance_model=DISTANCE_MODEL, speed_model=SPEED_MODEL)
+                    distance_model=matrices.distance_model, speed_model=matrices.speed_model)
     instance = Instance(meta, Depot("DEPOT", 5000, 5000), tuple(model_requests),
                         tuple(Vehicle(f"V{k + 1:03d}", capacity, HORIZON_S, MAX_ROUTE_S) for k in range(m)),
                         ("DEPOT", *ids), distance, duration)
@@ -276,6 +339,90 @@ def run_methods(instance, budgets: dict[str, float], *, lock_wait_s: float | Non
     finally:
         _MODEL_LOCK.release()
     return results
+
+
+@dataclass
+class FastResult:
+    """A complete plan of the Stage 7 autonomous method, already checked by DirectValidator."""
+    solution: object
+    termination: str
+    runtime_s: float
+    construction_s: float
+    local_search_s: float
+    rr_events: list
+    moves: int
+    move_types: dict
+    two_opt: bool
+
+    @property
+    def algorithm(self) -> str:
+        return FAST_ALGORITHM if self.two_opt else "P_fast + R&R"
+
+    def summary(self, *, timing: bool = True) -> dict:
+        """What was run and what it did; timings vary between runs and are optional."""
+        out = {"algorithm": self.algorithm, "termination": self.termination, "rr_events": len(self.rr_events),
+               "local_search_moves": self.moves, "move_types": self.move_types,
+               "validation": "VALID", "validator": "DirectValidator", "stage7_lib_sha256": vendor.stage7_digest()}
+        if timing:
+            out.update(runtime_ms=round(self.runtime_s * 1000), construction_ms=round(self.construction_s * 1000),
+                       local_search_ms=round(self.local_search_s * 1000))
+        return out
+
+
+_MOVE_NAMES = {0: "relocate", 1: "swap", 2: "2-opt"}
+
+
+def run_fast(instance, budget_s: float, *, two_opt: bool = True, lock_wait_s: float | None = None) -> FastResult:
+    """Autonomous method P of Stage 7 (vendored ``stage7_lib``): pure Python + NumPy, no OR-Tools.
+
+    ``P_constr_fast`` (exact replica of the P construction) with Ruin & Recreate when the
+    construction is stuck, then best-improvement relocate/swap(/2-opt), all in one wall-clock
+    budget as in Stage 7. Every accepted plan passes the frozen ``Context.solution`` and, before it
+    is returned, the independent ``DirectValidator`` once more; each request must be visited once.
+    Raises ModelUnavailable when there is no valid plan.
+    """
+    stage7 = vendor.load_stage7()
+    from qosyu_research.algorithms.budget import Budget
+    from qosyu_research.algorithms.common import Context, CriticalAlgorithmError, T
+    from qosyu_research.validation.direct import DirectValidator
+
+    if not _MODEL_LOCK.acquire(timeout=_LOCK_WAIT_S if lock_wait_s is None else lock_wait_s):
+        raise ModelUnavailable("busy")
+    try:
+        with _real_matrices_allowed(instance):
+            budget = Budget(budget_s)
+            ctx = Context(instance, model_config(), budget)
+            repair = stage7.RuinRecreate()
+            try:
+                routes, why, construction = stage7.construct_fast(ctx, repair=repair)
+                if routes is None:
+                    reason = "construction_stuck" if why == T.CONSTRUCTION_STUCK else "timeout"
+                    raise ModelUnavailable(reason, str(why))
+                solution = ctx.solution(routes)
+                construction_s = budget.elapsed
+                final, termination, moves = solution, why, []
+                if not budget.expired:
+                    final, termination, moves = stage7.local_search_fast(
+                        ctx, construction.fd, solution, True, True, two_opt)
+                report = DirectValidator(instance).validate_solution(final)
+            except stage7.Fallback as error:
+                raise ModelUnavailable("fast_path_unsupported", str(error)) from None
+            except (CriticalAlgorithmError, ValueError, OverflowError) as error:
+                raise ModelUnavailable("model_error", str(error)) from None
+            runtime_s = budget.elapsed
+    finally:
+        _MODEL_LOCK.release()
+    if not report.valid:
+        raise ModelUnavailable("invalid_solution", "; ".join(str(issue) for issue in report.issues)[:300])
+    visited = sorted(rid for route in final.routes for rid in route.request_ids)
+    if visited != sorted(instance.row_order[1:]):
+        raise ModelUnavailable("invalid_solution", "requests not visited exactly once")
+    move_types: dict[str, int] = {}
+    for move in moves:
+        name = _MOVE_NAMES[move["move_key"][0]]
+        move_types[name] = move_types.get(name, 0) + 1
+    return FastResult(final, str(termination), runtime_s, construction_s, max(0.0, runtime_s - construction_s),
+                      repair.events, len(moves), move_types, two_opt)
 
 
 def trip_seconds(instance, request_ids) -> int:
@@ -423,3 +570,95 @@ async def plan_zones(requests: list, fleet: Fleet, depot: tuple[float, float] | 
             continue
         plans.extend(planned)
     return plans
+
+
+# ---------- recycler cabinet: visiting order inside one zone ----------
+
+ZONE_SERVICE_S = 6 * 60  # loading at every stop, as shown in the cabinet
+ZONE_MAX_STOPS = OSRM_TABLE_MAX_POINTS - 1
+
+
+def _vehicle_counts(total_g: int, capacity_g: int, stops: int) -> list[int]:
+    """As few trips as the mass needs; one more only if that plan is impossible."""
+    needed = max(1, math.ceil(total_g / capacity_g))
+    return [needed] + ([needed + 1] if needed + 1 <= stops else [])
+
+
+def solve_zone_route(depot: tuple[float, float], requests: list, matrices: Matrices, budget_s: float, *,
+                     capacity_kg: float | None = None) -> dict:
+    """Blocking: order and trips of one zone by P_fast + R&R + 2-opt. Raises ModelUnavailable."""
+    capacity_kg = capacity_kg or settings.ROUTING_VEHICLE_CAPACITY_KG
+    capacity_g = round(capacity_kg * 1000)
+    total_g = sum(round(r.weight_kg * 1000) for r in requests)
+    started = time.perf_counter()
+    failure, fast = ModelUnavailable("timeout"), None
+    for vehicles in _vehicle_counts(total_g, capacity_g, len(requests)):
+        remaining = budget_s - (time.perf_counter() - started)
+        if remaining <= 0:
+            break
+        instance, _ = build_instance(depot, requests, Fleet(capacity_kg=capacity_kg, vehicles=vehicles),
+                                     matrices=matrices, service_s=ZONE_SERVICE_S)
+        try:
+            fast = run_fast(instance, remaining)
+            break
+        except ModelUnavailable as error:
+            if error.reason != "construction_stuck":  # one more trip may unstick a tight plan
+                raise
+            failure = error
+    if fast is None:
+        raise failure
+    by_id = {f"Q{r.id}": r for r in requests}
+    trips = []
+    for route, schedule in zip(fast.solution.routes, fast.solution.schedules):
+        if not route.request_ids:
+            continue
+        trips.append({
+            "vehicle": len(trips) + 1,
+            "request_ids": [by_id[rid].id for rid in route.request_ids],
+            "distance_m": schedule.distance_m,
+            "duration_s": trip_seconds(instance, route.request_ids),
+            "load_kg": schedule.load_g / 1000,
+            # Canonical model schedule: earliest feasible departure (section 1.3 of the work).
+            "earliest_departure": _clock(schedule.departure_s),
+            "service_starts": [_clock(s) for s in schedule.service_starts_s],
+            "finish": _clock(schedule.finish_s),
+        })
+    return {
+        "trips": trips,
+        "distance_m": fast.solution.total_distance_m,
+        "duration_s": sum(t["duration_s"] for t in trips),
+        "model": {**model_identity(), **fast.summary(),
+                  "matrix_source": matrices.source, "distance_model": matrices.distance_model,
+                  "speed_model": matrices.speed_model,
+                  "detour_factor": settings.ROUTING_DETOUR_FACTOR if matrices.source == MATRIX_ESTIMATE else None,
+                  "capacity_kg": capacity_kg, "vehicles": len(instance.vehicles),
+                  "service_s_per_stop": ZONE_SERVICE_S, "unload_s": UNLOAD_S,
+                  "scenario_id": instance.metadata.scenario_id},
+    }
+
+
+async def zone_matrices(points: list[tuple[float, float]], osrm_url: str) -> Matrices:
+    """OSRM road matrix when it answers; otherwise the straight-line estimate (marked as such)."""
+    return osrm_matrices(await osrm_table(points, osrm_url)) or estimate_matrices(points)
+
+
+async def plan_zone_route(depot: tuple[float, float], requests: list, osrm_url: str) -> tuple[dict | None, str | None]:
+    """(plan, None) or (None, fallback reason); never raises, the caller keeps its old route."""
+    if not requests:
+        return None, "empty"
+    if len(requests) > ZONE_MAX_STOPS:
+        return None, "too_many_stops"
+    budget = settings.ROUTING_TIMEOUT_S
+    try:
+        matrices = await zone_matrices([depot] + [(r.latitude, r.longitude) for r in requests], osrm_url)
+        plan = await asyncio.wait_for(asyncio.to_thread(solve_zone_route, depot, requests, matrices, budget),
+                                      timeout=budget + 2)
+    except ModelUnavailable as error:
+        logger.info("Zone route model fallback for %s requests: %s", len(requests), error)
+        return None, error.reason
+    except asyncio.TimeoutError:
+        return None, "timeout"
+    except Exception:  # noqa: BLE001 - the cabinet must still get a route
+        logger.exception("Zone route model failed for %s requests", len(requests))
+        return None, "adapter_error"
+    return plan, None
